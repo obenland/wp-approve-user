@@ -80,12 +80,20 @@ Yes! Under Settings > Approve User, you can choose when to send an email and cus
 
 ## Upgrade Notice
 
+### 15
+
+Lets Restrict Content Pro and similar integrations that read `wp-approve-user` meta as a boolean recognize pending and unapproved users again.
+
 ### 14
 
 Fixes Application Password authentication ignoring the approval state. Unapproved and pending accounts can no longer use the REST API or XML-RPC.
 
 
 ## Changelog
+
+### 15
+
+* Restores read-side compatibility for third-party integrations (notably Restrict Content Pro) that gate users with `! get_user_meta( $id, 'wp-approve-user', true )`. V13 normalized boolean writes but left reads returning the canonical strings, so pending and unapproved users still appeared "approved" to those consumers. A `get_user_metadata` filter now translates the stored three-state string back to the legacy boolean for outside callers; plugin internals read via `get_metadata_raw()` to keep seeing the raw value.
 
 ### 14
 
