@@ -24,7 +24,7 @@
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.66.0",
-		"@wordpress/env": "12.3.0",
+		"@wordpress/env": "12.4.1",
 		"@wordpress/eslint-plugin": "^30.0.1",
 		"@wordpress/scripts": "^38.0.1",
 		"patch-package": "^8.0.1"
