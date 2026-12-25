@@ -23,7 +23,7 @@
 		"node": ">=26"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.66.0",
+		"@playwright/test": "^1.66.1",
 		"@wordpress/env": "12.4.1",
 		"@wordpress/eslint-plugin": "^30.0.1",
 		"@wordpress/scripts": "^38.0.1",
