@@ -24,6 +24,22 @@ test.describe.serial( 'Abilities API', () => {
 
 	test.afterAll( () => cli.deleteUsers( [ username ] ) );
 
+	test( 'get-pending-users ability lists who waits for approval', async ( {
+		adminPage: page,
+	} ) => {
+		cli.setStatuses( { [ username ]: 'pending' } );
+		const response = await page.request.get(
+			'/wp-json/wp-abilities/v1/abilities/wp-approve-user/get-pending-users/run',
+			{ headers: { 'X-WP-Nonce': await fetchRestNonce( page ) } }
+		);
+
+		expect( response.status() ).toBe( 200 );
+		expect( await response.json() ).toMatchObject( {
+			total: 1,
+			users: [ { user_id: userId, username } ],
+		} );
+	} );
+
 	test( 'approve ability flips user meta to approved', async ( {
 		adminPage: page,
 	} ) => {

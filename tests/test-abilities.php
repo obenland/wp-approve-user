@@ -80,14 +80,80 @@ class WPAU_Abilities_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Both abilities should register into the core registry.
+	 * All abilities should register into the core registry, and be visible to AI tools through the MCP adapter.
 	 *
 	 * @covers ::wpau_register_abilities
 	 * @covers ::wpau_register_ability_categories
 	 */
 	public function test_abilities_are_registered() {
-		$this->assertTrue( wp_has_ability( 'wp-approve-user/approve' ) );
-		$this->assertTrue( wp_has_ability( 'wp-approve-user/unapprove' ) );
+		$this->assertTrue( wp_get_ability( 'wp-approve-user/get-pending-users' )->get_meta_item( 'public' ) );
+		$this->assertTrue( wp_get_ability( 'wp-approve-user/approve' )->get_meta_item( 'public' ) );
+		$this->assertTrue( wp_get_ability( 'wp-approve-user/unapprove' )->get_meta_item( 'public' ) );
+	}
+
+	/**
+	 * Pending users are listed newest first, one page at a time.
+	 *
+	 * @covers ::wpau_ability_get_pending_users_callback
+	 */
+	public function test_get_pending_users_lists_newest_first() {
+		$ids = array();
+		foreach ( array( 'older', 'newer' ) as $index => $name ) {
+			$ids[ $name ] = self::factory()->user->create(
+				array(
+					'user_login'      => "wpau{$name}",
+					'user_email'      => "{$name}@example.org",
+					'display_name'    => "The {$name} one",
+					'user_registered' => '2026-01-0' . ( $index + 1 ) . ' 10:00:00',
+				)
+			);
+			update_user_meta( $ids[ $name ], 'wp-approve-user', 'pending' );
+		}
+		update_user_meta( static::$subscriber_id, 'wp-approve-user', 'unapproved' );
+		wp_set_current_user( static::$admin_id );
+		$ability = wp_get_ability( 'wp-approve-user/get-pending-users' );
+
+		$this->assertSame( array( $ids['newer'], $ids['older'] ), wp_list_pluck( $ability->execute()['users'], 'user_id' ) );
+		$this->assertSame(
+			array(
+				'total' => 2,
+				'users' => array(
+					array(
+						'user_id'      => $ids['older'],
+						'username'     => 'wpauolder',
+						'display_name' => 'The older one',
+						'email'        => 'older@example.org',
+						'registered'   => '2026-01-01T10:00:00Z',
+					),
+				),
+			),
+			$ability->execute(
+				array(
+					'page'     => 2,
+					'per_page' => 1,
+				)
+			)
+		);
+	}
+
+	/**
+	 * Only people who can manage network users get to see pending users of other sites.
+	 *
+	 * @group ms-required
+	 *
+	 * @covers ::wpau_ability_get_pending_users_callback
+	 */
+	public function test_get_pending_users_covers_network_for_network_admins() {
+		$user_id = self::factory()->user->create();
+		update_user_meta( $user_id, 'wp-approve-user', 'pending' );
+		remove_user_from_blog( $user_id, get_current_blog_id() );
+		wp_set_current_user( static::$admin_id );
+		$ability = wp_get_ability( 'wp-approve-user/get-pending-users' );
+
+		$this->assertSame( array(), $ability->execute()['users'] );
+
+		grant_super_admin( static::$admin_id );
+		$this->assertSame( array( $user_id ), wp_list_pluck( $ability->execute()['users'], 'user_id' ) );
 	}
 
 	/**

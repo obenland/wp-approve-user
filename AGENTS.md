@@ -85,7 +85,7 @@ Minimum WordPress is 6.4, minimum PHP is 7.4.
 - **Approval state changes only through** the static `mark_approved()` / `mark_unapproved()` helpers. They write the meta, destroy sessions on unapproval, and fire `wpau_approve` / `wpau_unapprove`. The approval email hangs on `wpau_approve`; the rejection email goes out when the user is deleted. Approving an approved user does nothing. Route every new approval path through them; only a user’s first status, at registration, activation or upgrade, is written directly.
 - `class-wpau-dashboard-widget.php` — `WPAU_Dashboard_Widget`, the pending-approvals widget with `wp_ajax_wpau_dashboard_*` handlers; delegates to the mark helpers.
 - `class-wpau-settings.php` — `WPAU_Settings`, the admin menu bubble and the Settings API page (emails, auto-approval rules) under `options-general.php?page=wp-approve-user`, or the network settings menu on multisite.
-- `abilities.php` — registers `wp-approve-user/approve` and `wp-approve-user/unapprove` via the WP Abilities API.
+- `abilities.php` — registers `wp-approve-user/get-pending-users`, `wp-approve-user/approve` and `wp-approve-user/unapprove` via the WP Abilities API. The MCP adapter only shows abilities with the `public` meta flag; `show_in_rest` alone isn’t enough.
 
 ### Three-state approval model
 

@@ -2,9 +2,10 @@
 /**
  * WordPress Abilities API integration.
  *
- * Registers `wp-approve-user/approve` and `wp-approve-user/unapprove` abilities
- * so third parties (plugins, agents, REST clients) can flip a user's approval
- * state through the core Abilities API shipped in WordPress 6.9.
+ * Registers `wp-approve-user/get-pending-users`, `wp-approve-user/approve` and
+ * `wp-approve-user/unapprove` abilities so third parties (plugins, agents, REST
+ * clients) can find users waiting for approval and flip a user's approval state
+ * through the core Abilities API shipped in WordPress 6.9.
  *
  * See https://developer.wordpress.org/news/2025/11/introducing-the-wordpress-abilities-api/
  *
@@ -12,7 +13,7 @@
  */
 
 /**
- * Registers the category the approve/unapprove abilities live under.
+ * Registers the category the plugin's abilities live under.
  *
  * @since 13
  */
@@ -28,11 +29,93 @@ function wpau_register_ability_categories() {
 add_action( 'wp_abilities_api_categories_init', 'wpau_register_ability_categories' );
 
 /**
- * Registers the approve/unapprove abilities with the core registry.
+ * Registers the plugin's abilities with the core registry.
  *
  * @since 13
+ * @since 17 Added `wp-approve-user/get-pending-users` and made all abilities public.
  */
 function wpau_register_abilities() {
+	wp_register_ability(
+		'wp-approve-user/get-pending-users',
+		array(
+			'label'               => 'Get pending users',
+			'description'         => 'Lists the users who are waiting for approval, newest first. Covers the current site, or the entire network for people who can manage network users.',
+			'category'            => 'user-management',
+			'input_schema'        => array(
+				'type'                 => 'object',
+				'properties'           => array(
+					'page'     => array(
+						'type'        => 'integer',
+						'description' => 'The page of results to return.',
+						'minimum'     => 1,
+						'default'     => 1,
+					),
+					'per_page' => array(
+						'type'        => 'integer',
+						'description' => 'The number of users per page.',
+						'minimum'     => 1,
+						'maximum'     => 100,
+						'default'     => 20,
+					),
+				),
+				'additionalProperties' => false,
+				'default'              => array(),
+			),
+			'output_schema'       => array(
+				'type'       => 'object',
+				'properties' => array(
+					'total' => array(
+						'type'        => 'integer',
+						'description' => 'The number of pending users on all pages.',
+					),
+					'users' => array(
+						'type'        => 'array',
+						'description' => 'The pending users on this page.',
+						'items'       => array(
+							'type'       => 'object',
+							'properties' => array(
+								'user_id'      => array(
+									'type'        => 'integer',
+									'description' => 'The ID to approve or unapprove the user with.',
+								),
+								'username'     => array(
+									'type'        => 'string',
+									'description' => 'The name the user logs in with.',
+								),
+								'display_name' => array(
+									'type'        => 'string',
+									'description' => 'The name shown for the user.',
+								),
+								'email'        => array(
+									'type'        => 'string',
+									'description' => 'The email address of the user.',
+								),
+								'registered'   => array(
+									'type'        => 'string',
+									'format'      => 'date-time',
+									'description' => 'When the user registered, in UTC.',
+								),
+							),
+							'required'   => array( 'user_id', 'username', 'display_name', 'email', 'registered' ),
+						),
+					),
+				),
+				'required'   => array( 'total', 'users' ),
+			),
+			'permission_callback' => 'wpau_ability_permission_callback',
+			'execute_callback'    => 'wpau_ability_get_pending_users_callback',
+			'meta'                => array(
+				'show_in_rest' => true,
+				'public'       => true,
+				'annotations'  => array(
+					'readonly'    => true,
+					'destructive' => false,
+					'idempotent'  => true,
+				),
+			),
+		)
+	);
+
 	$input_schema = array(
 		'type'       => 'object',
 		'properties' => array(
@@ -77,6 +160,7 @@ function wpau_register_abilities() {
 			'execute_callback'    => 'wpau_ability_approve_callback',
 			'meta'                => array(
 				'show_in_rest' => true,
+				'public'       => true,
 			),
 		)
 	);
@@ -93,6 +177,7 @@ function wpau_register_abilities() {
 			'execute_callback'    => 'wpau_ability_unapprove_callback',
 			'meta'                => array(
 				'show_in_rest' => true,
+				'public'       => true,
 			),
 		)
 	);
@@ -100,12 +185,12 @@ function wpau_register_abilities() {
 add_action( 'wp_abilities_api_init', 'wpau_register_abilities' );
 
 /**
- * Permission callback shared by both approve/unapprove abilities.
+ * Permission callback shared by all abilities.
  *
  * @since 13
  *
  * @param array $input Input arguments validated against the input schema.
- * @return true|WP_Error True when the current user may promote and edit the target user, WP_Error otherwise.
+ * @return true|WP_Error True when the current user may promote users and edit the target user, if there is one. WP_Error otherwise.
  */
 function wpau_ability_permission_callback( $input = array() ) {
 	if ( ! current_user_can( 'promote_users' ) ) {
@@ -127,6 +212,47 @@ function wpau_ability_permission_callback( $input = array() ) {
 	}
 
 	return true;
+}
+
+/**
+ * Execute callback for the ability to list pending users.
+ *
+ * @since 17
+ *
+ * @param array $input Input arguments validated against the input schema.
+ * @return array Total number of pending users, and the users on the requested page.
+ */
+function wpau_ability_get_pending_users_callback( $input ) {
+	$query = new WP_User_Query(
+		array(
+			// People who register on a network don't belong to a site until they're added to one.
+			'blog_id'    => current_user_can( 'manage_network_users' ) ? 0 : get_current_blog_id(),
+			'meta_key'   => 'wp-approve-user', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_value' => 'pending', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			'number'     => $input['per_page'] ?? 20,
+			'paged'      => $input['page'] ?? 1,
+			'orderby'    => array(
+				'registered' => 'DESC',
+				'ID'         => 'DESC',
+			),
+		)
+	);
+
+	$users = array();
+	foreach ( $query->get_results() as $user ) {
+		$users[] = array(
+			'user_id'      => $user->ID,
+			'username'     => $user->user_login,
+			'display_name' => $user->display_name,
+			'email'        => $user->user_email,
+			'registered'   => mysql_to_rfc3339( $user->user_registered ) . 'Z',
+		);
+	}
+
+	return array(
+		'total' => $query->get_total(),
+		'users' => $users,
+	);
 }
 
 /**
