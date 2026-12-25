@@ -8,7 +8,7 @@ WP Approve User is a WordPress plugin that gates new user registrations behind a
 
 ## Commands
 
-Use Node 22 (`.nvmrc`). Node 24 breaks `wp-env start` and the `patch-package` postinstall step.
+Use Node 22 (`.nvmrc`). Node 24 breaks `wp-env start` and the `patch-package` postinstall step. `npm ci` warns that `package.json` wants Node 24 and that the `wp-env` patch is for an older version; both warnings are harmless.
 
 Three `@wordpress/env` configs exist, each with its own containers and port. All three enable `users_can_register` in an `afterStart` hook — while it is off, new users are approved right away and the plugin asks to turn registration on.
 
@@ -16,9 +16,9 @@ Three `@wordpress/env` configs exist, each with its own containers and port. All
 | --- | --- | --- | --- |
 | `.wp-env.json` | 8888 | `npm run start` | manual testing, `npm run lint:php`, Playwright single-site, `npm run screenshot` |
 | `.wp-env.tests.json` | 8889 | `npm run start:tests` | PHPUnit (`npm test`, `npm run test-php-multisite`, coverage) |
-| `.wp-env.multisite.json` | 8890 | `npm run start:multisite` | Playwright multisite (`npm run test:e2e:multisite`); mounts `tests/fixtures/mu-plugins/` |
+| `.wp-env.multisite.json` | 8890 | `npm run start:multisite` | Playwright multisite (`npm run test:e2e:multisite`) |
 
-If a port is taken by another project's wp-env, override it: `WP_ENV_PORT=8899 npm run start:tests`. Dev and multisite envs log in with `admin` / `password`.
+If a port is taken by another project’s wp-env, override it: `WP_ENV_PORT=8899 npm run start:tests`. All three log in with `admin` / `password`.
 
 ```bash
 npm ci && composer install  # wp-env, wp-scripts, Playwright; PHPUnit + WPCS into vendor/ (mounted into containers)
@@ -39,8 +39,8 @@ npx wp-env run cli --config .wp-env.tests.json \
 
 `npm run lint` runs five linters; CI (`.github/workflows/wpcs.yml`) runs the same set, with PHPCS on the host via `composer install`.
 
-- `lint:php` — PHPCS inside the default `cli` container (dev env must be running) against `phpcs.xml.dist`: WordPress + PHPCompatibilityWP, `testVersion 7.4-`, excludes the base class and `/lang/*`.
-- `lint:js`, `lint:css` (`css/**/*.css` minus `*.min.css`), `lint:md`, `lint:pkg-json` — `wp-scripts`. `eslint.config.js` allows `no-console` in `scripts/` and `tests/e2e/` and allowlists `wp_approve_user` and `user_id` for camelcase.
+- `lint:php` — PHPCS inside the default `cli` container, so the dev env must be running. `phpcs.xml.dist` combines WordPress and PHPCompatibilityWP for PHP 7.4 and up.
+- `lint:js`, `lint:css`, `lint:md`, `lint:pkg-json` — `wp-scripts`, on the host. `lint:md` wants a heading at the top of every file, which is why `CLAUDE.md` has one.
 
 ### Playwright e2e
 
@@ -54,32 +54,22 @@ npm run test:e2e:multisite # needs npm run start:multisite
 
 ### Visual verification for agents
 
-**Verify UI-affecting changes in a real browser, not just by passing tests.** `scripts/screenshot.js` (`npm run screenshot`) logs in as admin and captures any wp-admin route against the running dev env:
+**Verify UI-affecting changes in a real browser, not just by passing tests.** `scripts/screenshot.js` (`npm run screenshot`) logs in as admin and captures any wp-admin route against the running dev env. Quote the path, because zsh treats `?` as a wildcard:
 
 ```bash
 npm run start
-npm run screenshot -- /wp-admin/users.php?role=wpau_pending pending.png
-npm run screenshot -- /wp-admin/options-general.php?page=wp-approve-user settings.png
-npm run screenshot -- /wp-login.php login.png -- --no-login   # skip auto-login
+npm run screenshot -- '/wp-admin/users.php?role=wpau_pending' pending.png
+npm run screenshot -- '/wp-admin/options-general.php?page=wp-approve-user' settings.png
+npm run screenshot -- /wp-login.php login.png --no-login   # skip auto-login
 ```
 
 Read the generated PNGs before claiming a UI change is done. For multi-step flows, write a throwaway Node script that imports `@playwright/test`'s `chromium` and follows the login pattern in `scripts/screenshot.js`; delete it when done. Long-lived coverage belongs in `tests/e2e/`.
-
-### Quickstart from zero
-
-```bash
-npm ci && composer install
-npm run start && npm run start:tests
-npm run lint
-npm test && npm run test-php-multisite
-npm run test:e2e:install && npm run test:e2e
-```
 
 ## Architecture
 
 ### Bootstrap and closed registration
 
-`wp-approve-user.php` is the plugin entry. It defines `$wpau_db_version` and loads the base class, the main class, `class-wpau-dashboard-widget.php`, `class-wpau-settings.php`, `cron-events.php`, `upgrade.php`, and `abilities.php`, whether or not registration is open, so closing registration never switches off the login gate.
+`wp-approve-user.php` is the plugin entry. It loads the whole plugin whether or not registration is open, so closing registration never switches off the login gate.
 
 When `get_option( 'users_can_register' )` is off it also loads `noop.php`, which shows an admin notice and hooks `pre_update_option_users_can_register` to approve users without a status the moment registration gets turned on. Users created while registration is closed are approved right away.
 
@@ -87,18 +77,18 @@ Minimum WordPress is 6.4, minimum PHP is 7.4.
 
 ### Class layering
 
-- `class-obenland-wp-plugins-v5.php` — vendored base class shared across the author's plugins. Provides `hook()` (binds a method to the action/filter of the same name), textdomain handling, and settings plumbing. Treat as an external dependency; do not edit.
-- `class-obenland-wp-approve-user.php` — `Obenland_Wp_Approve_User`, singleton created on `plugins_loaded` priority 0. Owns row/bulk actions, user views and `users_list_table_query_args`, the admin menu bubble, the login gate (`wp_authenticate_user` for password logins, `wp_authenticate_application_password_errors` for REST/XML-RPC), registration handling, and emails. Register new hooks inside `plugins_loaded()` with `$this->hook()`.
-- **Approval state changes only through** the static `mark_approved()` / `mark_unapproved()` helpers. They write the meta, destroy sessions on unapproval, and fire `wpau_approve` / `wpau_unapprove`. Route every new approval path through them.
+- `class-obenland-wp-plugins-v5.php` — vendored base class shared across the author’s plugins. Provides `hook()` (binds a method to the action/filter of the same name), textdomain handling, and settings plumbing. Treat as an external dependency; do not edit.
+- `class-obenland-wp-approve-user.php` — `Obenland_Wp_Approve_User`, singleton created on `plugins_loaded` priority 0. Owns row/bulk actions, user views and `users_list_table_query_args`, the login gate (`wp_authenticate_user` for password logins, `wp_authenticate_application_password_errors` for REST/XML-RPC), registration handling, and emails. Register new hooks inside `plugins_loaded()` with `$this->hook()`.
+- **Approval state changes only through** the static `mark_approved()` / `mark_unapproved()` helpers. They write the meta, destroy sessions on unapproval, and fire `wpau_approve` / `wpau_unapprove`. The approval email hangs on `wpau_approve`; the rejection email goes out when the user is deleted. Approving an approved user does nothing. Route every new approval path through them; only a user’s first status, at registration, activation or upgrade, is written directly.
 - `class-wpau-dashboard-widget.php` — `WPAU_Dashboard_Widget`, the pending-approvals widget with `wp_ajax_wpau_dashboard_*` handlers; delegates to the mark helpers.
-- `class-wpau-settings.php` — `WPAU_Settings`, the Settings API page (emails, auto-approval rules) under `options-general.php?page=wp-approve-user`, or the network settings menu on multisite.
+- `class-wpau-settings.php` — `WPAU_Settings`, the admin menu bubble and the Settings API page (emails, auto-approval rules) under `options-general.php?page=wp-approve-user`, or the network settings menu on multisite.
 - `abilities.php` — registers `wp-approve-user/approve` and `wp-approve-user/unapprove` via the WP Abilities API.
 
 ### Three-state approval model
 
-`wp-approve-user` user meta holds one of `approved`, `unapproved`, `pending`. Missing meta means the user predates the plugin and is treated as approved; an empty value is not. Legacy boolean writes from third-party integrations are coerced to the strings by the `register_meta()` sanitize callback `sanitize_status_meta()`. Reads go the other way: the `get_user_metadata` filter `translate_status_read()` makes `get_user_meta( $id, 'wp-approve-user', true )` return `true` for `approved` and `false` for `pending` and `unapproved`. Plugin code and tests read the stored string with `Obenland_Wp_Approve_User::read_status_raw()`. `upgrade.php` runs `wpau_upgrade_to_N()` branches on `admin_init` while the `wpau_db_version` site option is behind `$wpau_db_version` (currently 14). Bump the constant and add a branch for schema changes.
+`wp-approve-user` user meta holds one of `approved`, `unapproved`, `pending`. Missing meta means the user predates the plugin and is treated as approved; an empty value is not. Legacy boolean writes from third-party integrations are coerced to the strings by the `register_meta()` sanitize callback `sanitize_status_meta()`. Reads go the other way: the `get_user_metadata` filter `translate_status_read()` makes `get_user_meta( $id, 'wp-approve-user', true )` return `true` for `approved` and `false` for `pending` and `unapproved`. `upgrade.php` runs `wpau_upgrade_to_N()` branches on `admin_init` while the `wpau_db_version` site option is behind `$wpau_db_version` (currently 14). For schema changes, bump that variable in `wp-approve-user.php` and add a branch.
 
-User meta owned by the plugin (all cleared by `uninstall.php`): `wp-approve-user` (status), `wp-approve-user-mail-sent`, `wp-approve-user-new-registration` (distinguishes a fresh registration from a later unapproval for the rejection email), `wp-approve-user-from-address-hint-dismissed`. IP-range rules check `REMOTE_ADDR` at registration and nothing is stored; `wpau_upgrade_to_14()` and `uninstall.php` delete the `wp-approve-user-ip` meta of earlier versions.
+User meta owned by the plugin (all cleared by `uninstall.php`): `wp-approve-user` (status), `wp-approve-user-mail-sent`, `wp-approve-user-new-registration` (distinguishes a fresh registration from a later unapproval for the rejection email), `wp-approve-user-from-address-hint-dismissed`. IP-range rules check `REMOTE_ADDR` at registration and nothing is stored.
 
 `count_users_by_status()` counts pending and unapproved users for the admin menu bubble, the dashboard widget, and the `views_users` links (`?role=wpau_pending`, `?role=wpau_unapproved`), only where they are shown. `users_list_table_query_args()` turns those pseudo-roles into meta lookups.
 
@@ -116,11 +106,13 @@ Multisite branches exist throughout: `network_admin_menu` replaces `admin_menu`,
 
 PHPUnit discovers `test-*.php` anywhere under the repo; keep tests in `tests/`, one file per class or concern, named after what they cover. CI (`.github/workflows/phpunit.yml`) runs PHP 7.4 and 8.4 against latest WordPress, plus PHP 7.4/WP 6.4 and PHP 8.4/WP trunk, single-site and multisite — avoid syntax that breaks 7.4.
 
+The PHPUnit, coverage and Playwright checks are required on `trunk`, but skip the paths under `paths-ignore` in their workflows. A PR that only touches those, such as `.distignore` or `.wordpress-org/`, stays blocked.
+
 ## Project-specific rules
 
 - **Three-state meta**: read the status with `Obenland_Wp_Approve_User::read_status_raw()` and compare against `'approved'` / `'unapproved'` / `'pending'`. Never compare the result of `get_user_meta()` to those strings; it returns a boolean.
-- **`wpau_` prefix** for all global functions, hooks, and options. Textdomain is `wp-approve-user`.
-- Public actions: `wpau_approve`, `wpau_unapprove`. Public filters: `wpau_default_options`, `wpau_update_message_handler`, `wpau_message_placeholders`, `wpau_auto_approve_rules`. Document new hooks in `README.md`; don't rename without a deprecation path.
+- **`wpau_` prefix** for new global functions and hooks. The settings option, user meta keys and textdomain use `wp-approve-user`.
+- Public actions: `wpau_approve`, `wpau_unapprove`. Public filters: `wpau_default_options`, `wpau_update_message_handler`, `wpau_message_placeholders`, `wpau_auto_approve_rules`. Document new hooks in `README.md`; don’t rename without a deprecation path.
 - **No JS/CSS build step.** Each file in `js/` and `css/` has a hand-maintained `.min` sibling. Classes enqueue the `.min` variant unless `SCRIPT_DEBUG` is on, so update the minified file in the same commit as the source.
-- `README.md` is the wordpress.org readme (changelog, upgrade notice, hook docs). Bump the version in the plugin header, `Stable tag`, and `package.json` together with the changelog and upgrade notice, only in the PR that prepares a release. A changelog entry merged earlier goes live on the current version’s page.
+- `README.md` is the wordpress.org readme (changelog, upgrade notice, hook docs). Bump the version in the plugin header, `Stable tag`, and `package.json` together with the changelog and upgrade notice, only in the PR that prepares a release. A changelog entry merged earlier goes live on the current version’s page. `Tested up to` is bumped by a weekly workflow.
 - `.distignore` controls what ships to wordpress.org — add new dev-only files there (`AGENTS.md`, `CLAUDE.md`, `tests/`, `scripts/` are already excluded).
