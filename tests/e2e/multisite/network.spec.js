@@ -183,24 +183,63 @@ test.describe( 'WP Approve User multisite — users', () => {
 		await expect( page.locator( '#the-list' ) ).toContainText( siteUser );
 	} );
 
-	test( 'bulk actions work on the Users tab of a site', async ( {
+	test( 'actions on the Users tab of a site are confirmed', async ( {
+		page,
+	} ) => {
+		const url = `/wp-admin/network/site-users.php?id=${ SUB_ID }&role=subscriber`;
+		const applyBulkAction = async ( label ) => {
+			await page
+				.getByRole( 'checkbox', { name: `Select ${ siteUser }` } )
+				.check();
+			await page
+				.locator( '#bulk-action-selector-top' )
+				.selectOption( { label } );
+			await page.locator( '#doaction' ).click();
+		};
+
+		await logIn( page, 'admin', 'password' );
+		for ( const [ act, status ] of [
+			[ () => applyBulkAction( 'Approve' ), 'approved' ],
+			[ () => applyBulkAction( 'Unapprove' ), 'unapproved' ],
+			[
+				() => clickRowAction( page, siteUser, 'a.submitapprove' ),
+				'approved',
+			],
+			[
+				() => clickRowAction( page, siteUser, 'a.submitunapprove' ),
+				'unapproved',
+			],
+		] ) {
+			await page.goto( url );
+			await act();
+			await expect(
+				page.locator( `#setting-error-wpau-${ status }` )
+			).toContainText( `1 User ${ status }.` );
+			// Core's own notice, which would be empty.
+			await expect( page.locator( '#message' ) ).toHaveCount( 0 );
+			expect( cli.getStatuses( [ siteUser, approve ] ) ).toEqual( [
+				status,
+				'pending',
+			] );
+		}
+	} );
+
+	test( 'the Users tab of a site keeps working after an action', async ( {
 		page,
 	} ) => {
 		await logIn( page, 'admin', 'password' );
-		await page.goto(
-			`/wp-admin/network/site-users.php?id=${ SUB_ID }&role=subscriber`
-		);
-		await page
-			.getByRole( 'checkbox', { name: `Select ${ siteUser }` } )
-			.check();
-		await page
-			.locator( '#bulk-action-selector-top' )
-			.selectOption( { label: 'Approve' } );
-		await page.locator( '#doaction' ).click();
+		await page.goto( `/wp-admin/network/site-users.php?id=${ SUB_ID }` );
 
-		await expect
-			.poll( () => cli.getStatuses( [ siteUser, approve ] ) )
-			.toEqual( [ 'approved', 'pending' ] );
+		await clickRowAction( page, siteUser, 'a.submitapprove' );
+		await page.locator( 'thead #username a' ).click();
+		await expect( page ).toHaveURL( /orderby=login/ );
+		await expect( page.locator( '#the-list' ) ).toContainText( siteUser );
+
+		await clickRowAction( page, siteUser, 'a.submitunapprove' );
+		await page.locator( '#submit-add-existing-user' ).click();
+		await expect( page.locator( '#message' ) ).toContainText(
+			'Enter the username of an existing user.'
+		);
 	} );
 
 	test( 'unapproving on the network Users screen blocks the login', async ( {

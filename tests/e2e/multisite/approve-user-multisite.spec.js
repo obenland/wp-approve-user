@@ -247,10 +247,9 @@ test.describe.serial( 'WP Approve User multisite — per-site row action', () =>
 		);
 		await approveLink.click();
 
-		// Note: WP core's network/site-users.php has an undefined-variable
-		// warning under WP_DEBUG that breaks the wp_safe_redirect after
-		// the meta is updated, so we don't assert on the success notice
-		// here. The meta change is the load-bearing assertion.
+		await expect(
+			page.locator( '#setting-error-wpau-approved' )
+		).toContainText( '1 User approved.' );
 		const meta = wp(
 			`user meta get ${ siteUser } wp-approve-user --skip-plugins --url=${ SUB_SITE }`
 		);
