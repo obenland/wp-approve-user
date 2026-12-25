@@ -40,4 +40,3 @@ updates:
           - 'obenland'
       labels:
           - 'dependencies'
-          - 'github-actions'
