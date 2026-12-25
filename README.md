@@ -6,7 +6,7 @@ Donate link: <https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 15
+Stable tag: 14
 License: GPLv2 or later
 License URI: <https://www.gnu.org/licenses/gpl-2.0.html>
 
@@ -80,21 +80,12 @@ Yes! Under Settings > Approve User, you can choose when to send an email and cus
 
 ## Upgrade Notice
 
-### 15
-
-Lets Restrict Content Pro and similar integrations that read `wp-approve-user` meta as a boolean recognize pending and unapproved users again.
-
 ### 14
 
 Fixes Application Password authentication ignoring the approval state. Unapproved and pending accounts can no longer use the REST API or XML-RPC.
 
 
 ## Changelog
-
-### 15
-
-* Restores read-side compatibility for third-party integrations (notably Restrict Content Pro) that gate users with `! get_user_meta( $id, 'wp-approve-user', true )`. V13 normalized boolean writes but left reads returning the canonical strings, so pending and unapproved users still appeared “approved” to those consumers. `get_user_meta()` now returns `true` for approved users and `false` for pending and unapproved ones.
-* For developers: code that compares `get_user_meta( $id, 'wp-approve-user', true )` to `'approved'`, `'pending'`, or `'unapproved'` no longer matches. Use `Obenland_Wp_Approve_User::read_status_raw( $id )` to get the stored status instead.
 
 ### 14
 
