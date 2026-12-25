@@ -107,6 +107,8 @@ function wpau_register_abilities() {
 			'meta'                => array(
 				'show_in_rest' => true,
 				'public'       => true,
+				// MCP adapter versions before 0.6 ignore the general flag above.
+				'mcp'          => array( 'public' => true ),
 				'annotations'  => array(
 					'readonly'    => true,
 					'destructive' => false,
@@ -161,6 +163,8 @@ function wpau_register_abilities() {
 			'meta'                => array(
 				'show_in_rest' => true,
 				'public'       => true,
+				// MCP adapter versions before 0.6 ignore the general flag above.
+				'mcp'          => array( 'public' => true ),
 			),
 		)
 	);
@@ -178,6 +182,8 @@ function wpau_register_abilities() {
 			'meta'                => array(
 				'show_in_rest' => true,
 				'public'       => true,
+				// MCP adapter versions before 0.6 ignore the general flag above.
+				'mcp'          => array( 'public' => true ),
 			),
 		)
 	);
