@@ -5,8 +5,7 @@ module.exports = async function globalSetup() {
 
 	const cli = createCli();
 	cli.php( `
-		// The plugin only loads while registration is open. Core derives the site option from the
-		// network's, but only if the site option exists.
+		// Core only derives users_can_register from the network's setting if the option exists.
 		update_site_option( 'registration', 'user' );
 		add_option( 'users_can_register', 0 );
 

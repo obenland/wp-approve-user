@@ -72,10 +72,7 @@ test.describe
 	} );
 
 	test( 'deleting an unapproved new registration calls wp_mail()', async () => {
-		/*
-		 * Stubs wp_mail() with a closure that stores the recipient in an option. The filter only
-		 * lives as long as this command.
-		 */
+		// The mail filter only lives as long as this command.
 		expect(
 			cli.php( `
 				add_filter( 'pre_wp_mail', function ( $null, $atts ) {
