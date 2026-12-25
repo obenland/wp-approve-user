@@ -6,6 +6,7 @@
  */
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -13,13 +14,6 @@ function wp( args ) {
 	} )
 		.toString()
 		.trim();
-}
-
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
 }
 
 test.describe.serial( 'WP Approve User — dashboard widget', () => {
@@ -51,7 +45,7 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 	test( 'widget lists pending users with per-row actions and a view-all footer', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const widget = page.locator( '#wpau_pending_users' );
@@ -79,7 +73,7 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 	test( 'approve from the widget flips the user and removes the row', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const row = page.locator(
@@ -99,7 +93,7 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 	test( 'reject from the widget flips the user to unapproved', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const row = page.locator(

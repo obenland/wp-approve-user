@@ -25,6 +25,10 @@ function wpau_upgrade_all() {
 		wpau_upgrade_to_13();
 	}
 
+	if ( $wpau_current_db_version < 14 ) {
+		wpau_upgrade_to_14();
+	}
+
 	update_site_option( 'wpau_db_version', $wpau_db_version );
 }
 add_action( 'admin_init', 'wpau_upgrade_all' );
@@ -82,4 +86,11 @@ function wpau_upgrade_to_13() {
 	);
 
 	wp_cache_flush();
+}
+
+/**
+ * Deletes the IP addresses stored at registration, which are no longer needed.
+ */
+function wpau_upgrade_to_14() {
+	delete_metadata( 'user', 0, 'wp-approve-user-ip', '', true );
 }

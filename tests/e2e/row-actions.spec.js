@@ -8,6 +8,7 @@
  */
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -15,13 +16,6 @@ function wp( args ) {
 	} )
 		.toString()
 		.trim();
-}
-
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
 }
 
 test.describe.serial( 'WP Approve User — row action visibility', () => {
@@ -61,7 +55,7 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	test( 'pending user shows both Approve and Unapprove row links', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_pending' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -77,7 +71,7 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	test( 'approved user only shows the Unapprove row link', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -93,7 +87,7 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	test( 'unapproved user only shows the Approve row link', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_unapproved' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -109,7 +103,7 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	test( 'admin does not see approve/unapprove links on their own row', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const adminRow = page
@@ -127,7 +121,7 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	test( 'admin approves an unapproved user via the row action', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_unapproved' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -151,7 +145,7 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	test( 'admin unapproves an approved user via the row action', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const userRow = page.locator( '#the-list tr', {

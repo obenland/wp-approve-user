@@ -1,5 +1,6 @@
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -7,14 +8,6 @@ function wp( args ) {
 	} )
 		.toString()
 		.trim();
-}
-
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
-	await page.waitForURL( /\/wp-admin\// );
 }
 
 async function fetchRestNonce( page ) {
@@ -67,7 +60,7 @@ test.describe.serial( 'Abilities API', () => {
 			'Abilities API REST route is not registered on this WordPress version.'
 		);
 
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		const nonce = await fetchRestNonce( page );
 
 		const result = await page.evaluate(
@@ -105,5 +98,60 @@ test.describe.serial( 'Abilities API', () => {
 			`user meta get ${ userId } wp-approve-user --skip-plugins`
 		);
 		expect( meta ).toBe( 'approved' );
+	} );
+
+	test( 'unapprove ability flips user meta to unapproved, for admins only', async ( {
+		page,
+		browser,
+	} ) => {
+		test.skip(
+			! abilitiesAvailable,
+			'Abilities API REST route is not registered on this WordPress version.'
+		);
+
+		const run = async ( targetPage ) => {
+			const nonce = await fetchRestNonce( targetPage );
+			return targetPage.evaluate(
+				async ( { id, restNonce } ) => {
+					const response = await fetch(
+						'/wp-json/wp-abilities/v1/abilities/wp-approve-user/unapprove/run',
+						{
+							method: 'POST',
+							credentials: 'same-origin',
+							headers: {
+								'Content-Type': 'application/json',
+								'X-WP-Nonce': restNonce,
+							},
+							body: JSON.stringify( { input: { user_id: id } } ),
+						}
+					);
+					return {
+						status: response.status,
+						body: await response.json(),
+					};
+				},
+				{ id: userId, restNonce: nonce }
+			);
+		};
+		const getStatus = () =>
+			wp( `user meta get ${ userId } wp-approve-user --skip-plugins` );
+
+		// The previous test approved this user, so they can log in.
+		const context = await browser.newContext();
+		const userPage = await context.newPage();
+		await logIn( userPage, username, password );
+		expect( ( await run( userPage ) ).status ).toBe( 403 );
+		expect( getStatus() ).toBe( 'approved' );
+		await context.close();
+
+		await logIn( page, 'admin', 'password' );
+		const result = await run( page );
+		expect( result.status ).toBe( 200 );
+		expect( result.body ).toMatchObject( {
+			success: true,
+			user_id: userId,
+			status: 'unapproved',
+		} );
+		expect( getStatus() ).toBe( 'unapproved' );
 	} );
 } );

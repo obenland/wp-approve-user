@@ -46,6 +46,7 @@ class WPAU_Uninstall_Test extends WP_UnitTestCase {
 		update_user_meta( $user_id, 'wp-approve-user-new-registration', true );
 		update_user_meta( $user_id, 'wp-approve-user-ip', '203.0.113.7' );
 		update_option( 'wp-approve-user', array( 'foo' => 'bar' ) );
+		update_site_option( 'wp-approve-user', array( 'foo' => 'bar' ) );
 
 		if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 			define( 'WP_UNINSTALL_PLUGIN', true );
@@ -54,6 +55,7 @@ class WPAU_Uninstall_Test extends WP_UnitTestCase {
 		include dirname( __DIR__ ) . '/uninstall.php';
 
 		$this->assertFalse( get_option( 'wp-approve-user' ) );
+		$this->assertFalse( get_site_option( 'wp-approve-user' ) );
 		$this->assertSame( '', Obenland_Wp_Approve_User::read_status_raw( $user_id ) );
 		$this->assertSame( '', get_user_meta( $user_id, 'wp-approve-user-mail-sent', true ) );
 		$this->assertSame( '', get_user_meta( $user_id, 'wp-approve-user-new-registration', true ) );

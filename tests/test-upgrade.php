@@ -241,4 +241,20 @@ class WPAU_Upgrade_Test extends WP_UnitTestCase {
 		// v13 migration DID run; missing-meta user is now approved.
 		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( $missing ) );
 	}
+
+	/**
+	 * Updating from the previous version deletes the IP addresses it stored.
+	 *
+	 * @covers ::wpau_upgrade_all
+	 * @covers ::wpau_upgrade_to_14
+	 */
+	public function test_upgrade_all_deletes_stored_ips() {
+		update_site_option( 'wpau_db_version', 13 );
+		$user_id = self::factory()->user->create();
+		update_user_meta( $user_id, 'wp-approve-user-ip', '203.0.113.7' );
+
+		wpau_upgrade_all();
+
+		$this->assertSame( '', get_user_meta( $user_id, 'wp-approve-user-ip', true ) );
+	}
 }

@@ -5,6 +5,7 @@
 		"https://downloads.wordpress.org/plugin/debug-log-manager.2.3.3.zip"
 	],
 	"mappings": {
+		"wp-content/mu-plugins": "./tests/fixtures/mu-plugins",
 		"wp-content/plugins/wp-approve-user": "."
 	},
 	"testsEnvironment": false,

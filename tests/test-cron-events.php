@@ -146,4 +146,22 @@ class WPAU_Cron_Events_Test extends WP_UnitTestCase {
 
 		wp_clear_scheduled_hook( 'wpau_allowlist_users_cron' );
 	}
+
+	/**
+	 * Reactivating the plugin must not approve users who still wait for approval or were rejected.
+	 *
+	 * @covers ::wpau_allowlist_users
+	 */
+	public function test_allowlist_users_keeps_existing_statuses() {
+		$pending    = self::factory()->user->create();
+		$unapproved = self::factory()->user->create();
+		update_user_meta( $pending, 'wp-approve-user', 'pending' );
+		update_user_meta( $unapproved, 'wp-approve-user', 'unapproved' );
+
+		wpau_allowlist_users();
+
+		$this->assertSame( 'pending', Obenland_Wp_Approve_User::read_status_raw( $pending ) );
+		$this->assertSame( '', get_user_meta( $pending, 'wp-approve-user-mail-sent', true ) );
+		$this->assertSame( 'unapproved', Obenland_Wp_Approve_User::read_status_raw( $unapproved ) );
+	}
 }

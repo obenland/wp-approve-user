@@ -11,6 +11,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 
 delete_option( 'wp-approve-user' );
+delete_site_option( 'wp-approve-user' );
 
 delete_metadata( 'user', 0, 'wp-approve-user', '', true );
 delete_metadata( 'user', 0, 'wp-approve-user-mail-sent', '', true );

@@ -8,6 +8,7 @@
  */
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -15,13 +16,6 @@ function wp( args ) {
 	} )
 		.toString()
 		.trim();
-}
-
-async function attemptLogin( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
 }
 
 test.describe.serial( 'WP Approve User — login gate', () => {
@@ -63,7 +57,7 @@ test.describe.serial( 'WP Approve User — login gate', () => {
 	} );
 
 	test( 'unapproved user is blocked from logging in', async ( { page } ) => {
-		await attemptLogin( page, unapprovedUser, password );
+		await logIn( page, unapprovedUser, password );
 
 		await expect( page.locator( '#login_error' ) ).toContainText(
 			'Your account must be confirmed before you can log in.'
@@ -75,7 +69,7 @@ test.describe.serial( 'WP Approve User — login gate', () => {
 	test( 'rejection adds the shake class to the login form', async ( {
 		page,
 	} ) => {
-		await attemptLogin( page, pendingUser, password );
+		await logIn( page, pendingUser, password );
 
 		// shake_error_codes() registers wpau_confirmation_error, which causes
 		// core to inject an inline script that adds the shake class to the
@@ -86,7 +80,7 @@ test.describe.serial( 'WP Approve User — login gate', () => {
 	test( 'user with no wp-approve-user meta can still log in', async ( {
 		page,
 	} ) => {
-		await attemptLogin( page, noMetaUser, password );
+		await logIn( page, noMetaUser, password );
 
 		await expect( page ).toHaveURL( /wp-admin/ );
 	} );

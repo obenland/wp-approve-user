@@ -33,37 +33,6 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	protected $options;
 
 	/**
-	 * Users flagged as pending.
-	 *
-	 * Null until the count has been computed for the current request.
-	 *
-	 * @since 12
-	 *
-	 * @var int|null
-	 */
-	protected $pending_count = null;
-
-	/**
-	 * Users flagged as unapproved.
-	 *
-	 * @author Konstantin Obenland
-	 * @since  2.2.0 - 30.03.2013
-	 * @access protected
-	 *
-	 * @var    array
-	 */
-	protected $unapproved_users = array();
-
-	/**
-	 * Number of unapproved users.
-	 *
-	 * @since 12
-	 *
-	 * @var int
-	 */
-	protected $unapproved_count = 0;
-
-	/**
 	 * Constructor
 	 *
 	 * @author Konstantin Obenland
@@ -81,28 +50,9 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 
 		self::$instance = $this;
 		$this->options  = wp_parse_args(
-			get_option( $this->textdomain, array() ),
+			get_site_option( $this->textdomain, get_option( $this->textdomain, array() ) ),
 			$this->default_options()
 		);
-
-		if ( is_admin() ) {
-			/**
-			 * Get all users where wp-approve-user meta value is false or doesn't exist.
-			 */
-			$args = array(
-				'fields'     => 'ID',
-				'meta_key'   => 'wp-approve-user', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-				'meta_value' => 'pending', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-			);
-
-			if ( is_multisite() ) {
-				$args['blog_id'] = is_network_admin() ? 0 : get_current_blog_id();
-			}
-			$this->pending_count = count( get_users( $args ) );
-
-			$args['meta_value']     = 'unapproved'; //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-			$this->unapproved_count = count( get_users( $args ) );
-		}
 
 		load_plugin_textdomain( 'wp-approve-user', false, 'wp-approve-user/lang' );
 
@@ -218,20 +168,26 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	}
 
 	/**
-	 * Returns the eagerly-computed pending-user count cached by the constructor.
+	 * Counts the users with a given approval status.
 	 *
-	 * The count is populated once per request during `is_admin()` bootstrapping
-	 * and reused by the admin-menu bubble to avoid a second `count_users`-style
-	 * query. Non-admin callers get `0` — the property stays `null` outside admin
-	 * and the int cast coerces it — so check `is_admin()` at the call site if a
-	 * non-admin zero would be misleading.
+	 * @since 15
 	 *
-	 * @since 13
-	 *
-	 * @return int Cached count, or 0 when the constructor didn't populate it.
+	 * @param string $status  Approval status: `approved`, `unapproved`, or `pending`.
+	 * @param int    $blog_id Site to count members of, or 0 for the entire network.
+	 * @return int Number of users.
 	 */
-	public function get_pending_count_cached() {
-		return (int) $this->pending_count;
+	public static function count_users_by_status( $status, $blog_id ) {
+		$query = new WP_User_Query(
+			array(
+				'blog_id'    => $blog_id,
+				'fields'     => 'ID',
+				'number'     => 1,
+				'meta_key'   => 'wp-approve-user', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => $status, //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			)
+		);
+
+		return (int) $query->get_total();
 	}
 
 	/**
@@ -246,7 +202,6 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 		$this->hook( 'ms_user_row_actions', 'user_row_actions' );
 		$this->hook( 'wp_authenticate_user' );
 		$this->hook( 'wp_authenticate_application_password_errors' );
-		$this->hook( 'user_register', 5, 'capture_registration_ip' );
 		$this->hook( 'user_register' );
 		$this->hook( 'user_register', 20, 'auto_approve_user' );
 		$this->hook( 'register_new_user', 0 );
@@ -267,12 +222,13 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 
 		$this->hook( 'wpau_approve' );
 		$this->hook( 'delete_user' );
+		$this->hook( 'wpmu_delete_user', 'delete_user' );
 
 		if ( is_admin() ) {
 			$this->hook( 'views_users' );
 			$this->hook( 'views_users-network', 'views_users' );
 			$this->hook( 'views_site-users-network', 'views_users' );
-			$this->hook( 'pre_user_query' );
+			$this->hook( 'users_list_table_query_args' );
 		}
 
 		if ( class_exists( 'WPAU_Dashboard_Widget' ) ) {
@@ -292,7 +248,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * @access public
 	 */
 	public function admin_print_scripts_users_php() {
-		$plugin_data = get_plugin_data( __FILE__, false, false );
+		$plugin_data = get_plugin_data( __DIR__ . '/wp-approve-user.php', false, false );
 		$suffix      = defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ? '' : '.min';
 
 		wp_enqueue_script(
@@ -327,26 +283,30 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 		// phpcs:ignore WordPress.Security.NonceVerification
 		$site_id = isset( $_REQUEST['id'] ) ? intval( $_REQUEST['id'] ) : 0;
 		$url     = 'site-users-network' === get_current_screen()->id ? add_query_arg( array( 'id' => $site_id ), 'site-users.php' ) : 'users.php';
+		$blog_id = $this->get_screen_blog_id();
 
-		if ( $this->pending_count ) {
+		$pending_count    = self::count_users_by_status( 'pending', $blog_id );
+		$unapproved_count = self::count_users_by_status( 'unapproved', $blog_id );
+
+		if ( $pending_count ) {
 			$views['pending'] = sprintf(
 				'<a href="%1$s" class="%2$s">%3$s <span class="count">(%4$s)</span></a>',
 				esc_url( add_query_arg( array( 'role' => 'wpau_pending' ), $url ) ),
 				// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 				'wpau_pending' === $this->get_role() ? 'current' : '',
 				esc_html__( 'Pending', 'wp-approve-user' ),
-				$this->pending_count
+				$pending_count
 			);
 		}
 
-		if ( $this->unapproved_count ) {
+		if ( $unapproved_count ) {
 			$views['unapproved'] = sprintf(
 				'<a href="%1$s" class="%2$s">%3$s <span class="count">(%4$s)</span></a>',
 				esc_url( add_query_arg( array( 'role' => 'wpau_unapproved' ), $url ) ),
 				// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 				'wpau_unapproved' === $this->get_role() ? 'current' : '',
 				esc_html__( 'Unapproved', 'wp-approve-user' ),
-				$this->unapproved_count
+				$unapproved_count
 			);
 		}
 
@@ -354,37 +314,24 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	}
 
 	/**
-	 * Resets the user query to handle request for unapproved users only.
+	 * Limits the users list to the requested approval status.
 	 *
-	 * @author Konstantin Obenland
-	 * @since  2.2.0 - 30.03.2013
+	 * @since 15
 	 * @access public
 	 *
-	 * @param WP_User_Query $query User query object.
+	 * @param  array $args WP_User_Query arguments of the users list table.
+	 * @return array
 	 */
-	public function pre_user_query( $query ) {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput
-		$role = empty( $query->query_vars['role'] ) && isset( $_REQUEST['role'] ) ? $_REQUEST['role'] : $query->query_vars['role'];
+	public function users_list_table_query_args( $args ) {
+		$role = $this->get_role();
 
-		if ( 'wpau_pending' === $role ) {
-			unset( $query->query_vars['meta_query'] );
-			$query->query_vars['role']       = '';
-			$query->query_vars['meta_key']   = 'wp-approve-user'; //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			$query->query_vars['meta_value'] = 'pending'; //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-
-			remove_filter( 'pre_user_query', array( $this, 'pre_user_query' ) );
-			$query->prepare_query();
+		if ( in_array( $role, array( 'wpau_pending', 'wpau_unapproved' ), true ) ) {
+			$args['role']       = '';
+			$args['meta_key']   = 'wp-approve-user'; //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			$args['meta_value'] = str_replace( 'wpau_', '', $role ); //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 		}
 
-		if ( 'wpau_unapproved' === $role ) {
-			unset( $query->query_vars['meta_query'] );
-			$query->query_vars['role']       = '';
-			$query->query_vars['meta_key']   = 'wp-approve-user'; //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			$query->query_vars['meta_value'] = 'unapproved'; //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-
-			remove_filter( 'pre_user_query', array( $this, 'pre_user_query' ) );
-			$query->prepare_query();
-		}
+		return $args;
 	}
 
 	/**
@@ -503,7 +450,8 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 			return true;
 		}
 
-		$status          = self::read_status_raw( $user->ID );
+		// Sites that had registration turned off may not have migrated their boolean values yet.
+		$status          = self::sanitize_status_meta( self::read_status_raw( $user->ID ) );
 		$has_status_meta = metadata_exists( 'user', $user->ID, 'wp-approve-user' );
 
 		/*
@@ -516,7 +464,10 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	}
 
 	/**
-	 * Updates user_meta to approve user when created by an Administrator.
+	 * Sets the approval status of a new user.
+	 *
+	 * Only self-registrations need approval. Users created by an Administrator, or
+	 * by other code while registration is turned off, are approved right away.
 	 *
 	 * @author Konstantin Obenland
 	 * @since  1.1 - 12.02.2012
@@ -525,34 +476,13 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * @param int $id User ID.
 	 */
 	public function user_register( $id ) {
-		$status = current_user_can( 'create_users' ) ? 'approved' : 'pending';
-
-		update_user_meta( $id, 'wp-approve-user', $status );
-		update_user_meta( $id, 'wp-approve-user-new-registration', true );
-	}
-
-	/**
-	 * Captures the registering user's IP for later rule evaluation.
-	 *
-	 * Runs on `user_register` at priority 5, before `user_register()` writes
-	 * the three-state meta and before `auto_approve_user()` evaluates rules
-	 * at priority 20, so the IP is available when a rule matcher looks it up.
-	 *
-	 * @since 13
-	 * @access public
-	 *
-	 * @param int $user_id ID of the newly registered user.
-	 */
-	public function capture_registration_ip( $user_id ) {
-		$ip = isset( $_SERVER['REMOTE_ADDR'] )
-			? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) )
-			: '';
-
-		if ( '' === $ip || false === filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+		if ( current_user_can( 'create_users' ) || ! get_option( 'users_can_register' ) ) {
+			update_user_meta( $id, 'wp-approve-user', 'approved' );
 			return;
 		}
 
-		update_user_meta( $user_id, 'wp-approve-user-ip', $ip );
+		update_user_meta( $id, 'wp-approve-user', 'pending' );
+		update_user_meta( $id, 'wp-approve-user-new-registration', true );
 	}
 
 	/**
@@ -605,6 +535,10 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 
 			if ( $this->auto_approve_rule_matches( $rule, $user ) ) {
 				self::mark_approved( $user_id );
+
+				// mark_approved() already emailed the user, so core only needs to notify the admin.
+				remove_action( 'register_new_user', 'wp_send_new_user_notifications' );
+				add_action( 'register_new_user', 'wp_new_user_notification' );
 				return;
 			}
 		}
@@ -617,11 +551,16 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * callers converge on the same sequence of side-effects.
 	 *
 	 * @since 13
+	 * @since 15 Does nothing for users who are already approved, so they aren't emailed again.
 	 * @access public
 	 *
 	 * @param int $user_id User ID to mark approved.
 	 */
 	public static function mark_approved( $user_id ) {
+		if ( 'approved' === self::read_status_raw( $user_id ) ) {
+			return;
+		}
+
 		update_user_meta( $user_id, 'wp-approve-user', 'approved' );
 
 		/**
@@ -707,9 +646,9 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 				return false;
 			}
 
-			$user_ip = (string) get_user_meta( $user->ID, 'wp-approve-user-ip', true );
+			$user_ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 
-			return '' !== $user_ip && self::ip_in_range( $user_ip, $range );
+			return false !== filter_var( $user_ip, FILTER_VALIDATE_IP ) && self::ip_in_range( $user_ip, $range );
 		}
 
 		return false;
@@ -1075,7 +1014,8 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	/**
 	 * Tests whether an IP falls inside a range produced by sanitize_ip_range().
 	 *
-	 * Single-value ranges use string equality. CIDR ranges (IPv4 only) compare
+	 * Single-value ranges compare the packed addresses, since an IPv6 address
+	 * can be written in more than one way. CIDR ranges (IPv4 only) compare
 	 * the masked subnet bits via `ip2long`.
 	 *
 	 * @since 13
@@ -1088,7 +1028,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 */
 	public static function ip_in_range( $ip, $range ) {
 		if ( false === strpos( $range, '/' ) ) {
-			return $ip === $range;
+			return inet_pton( $ip ) === inet_pton( $range );
 		}
 
 		list( $subnet, $prefix ) = explode( '/', $range, 2 );
@@ -1126,13 +1066,18 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * @param int $user_id User ID.
 	 */
 	public function wpau_approve( $user_id ) {
+		// Check user meta if mail has been sent already.
+		$send_approve_email = $this->options['wpau-send-approve-email'] && ! get_user_meta( $user_id, 'wp-approve-user-mail-sent', true );
+
 		if ( get_user_meta( $user_id, 'wp-approve-user-new-registration', true ) ) {
-			wp_new_user_notification( $user_id, null, 'user' );
+			// Creating a RESETLINK invalidates the link in core's email, so only send one of them.
+			if ( ! $send_approve_email || false === strpos( $this->options['wpau-approve-email'], 'RESETLINK' ) ) {
+				wp_new_user_notification( $user_id, null, 'user' );
+			}
 			delete_user_meta( $user_id, 'wp-approve-user-new-registration' );
 		}
 
-		// Check user meta if mail has been sent already.
-		if ( $this->options['wpau-send-approve-email'] && ! get_user_meta( $user_id, 'wp-approve-user-mail-sent', true ) ) {
+		if ( $send_approve_email ) {
 			$user     = new WP_User( $user_id );
 			$blogname = wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES );
 
@@ -1218,7 +1163,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 
 		$role          = $this->get_role();
 		$count         = count( $user_ids );
-		$has_remaining = $this->has_remaining_users( $role, $count );
+		$has_remaining = $this->has_remaining_users( $role );
 		$query_args    = array(
 			'action' => 'wpau_update',
 			'update' => 'wpau-approved',
@@ -1263,7 +1208,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 
 		$role          = $this->get_role();
 		$count         = count( $user_ids );
-		$has_remaining = $this->has_remaining_users( $role, $count );
+		$has_remaining = $this->has_remaining_users( $role );
 		$query_args    = array(
 			'action' => 'wpau_update',
 			'update' => 'wpau-unapproved',
@@ -1321,7 +1266,11 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 		}
 
 		$user_ids = array_map( 'intval', (array) $_REQUEST[ $users_key ] );
-		$user_ids = array_diff( $user_ids, array( get_user_by( 'email', get_bloginfo( 'admin_email' ) )->ID ) );
+		$admin    = get_user_by( 'email', get_bloginfo( 'admin_email' ) );
+
+		if ( $admin ) {
+			$user_ids = array_diff( $user_ids, array( $admin->ID ) );
+		}
 
 		return array( $user_ids, $url );
 
@@ -1345,7 +1294,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 			'BLOG_TITLE' => wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES ),
 			'BLOG_URL'   => home_url(),
 			'LOGINLINK'  => wp_login_url(),
-			'USERNAME'   => $user->user_nicename,
+			'USERNAME'   => $user->user_login,
 		);
 
 		if ( false !== strpos( $message, 'RESETLINK' ) ) {
@@ -1475,26 +1424,38 @@ Contact details',
 	}
 
 	/**
+	 * Returns the site whose users the current screen lists.
+	 *
+	 * @since 15
+	 * @access protected
+	 *
+	 * @return int Site ID, or 0 for the entire network.
+	 */
+	protected function get_screen_blog_id() {
+		if ( 'site-users-network' === get_current_screen()->id ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return isset( $_REQUEST['id'] ) ? intval( $_REQUEST['id'] ) : 0;
+		}
+
+		return is_network_admin() ? 0 : get_current_blog_id();
+	}
+
+	/**
 	 * Checks if there are remaining users to approve/unapprove.
 	 *
 	 * This function is used to determine if the user should be redirected back
 	 * to the all user view or to the role-specific view after approving/unapproving users.
 	 *
-	 * @param string $role  Role key.
-	 * @param int    $count Number of users approved/unapproved.
-	 * @return int Number of remaining users.
+	 * @param string $role Role key.
+	 * @return bool Whether to stay on the role view.
 	 */
-	protected function has_remaining_users( $role, $count ) {
+	protected function has_remaining_users( $role ) {
 		// If we're in a role context outside of our custom roles, always redirect back to the role view.
-		$has_remaining = ! in_array( $role, array( 'wpau_pending', 'wpau_unapproved' ), true );
-
-		if ( 'wpau_pending' === $role ) {
-			$has_remaining = $this->pending_count - $count;
-		} elseif ( 'wpau_unapproved' === $role ) {
-			$has_remaining = $this->unapproved_count - $count;
+		if ( ! in_array( $role, array( 'wpau_pending', 'wpau_unapproved' ), true ) ) {
+			return true;
 		}
 
-		return $has_remaining;
+		return self::count_users_by_status( str_replace( 'wpau_', '', $role ), $this->get_screen_blog_id() ) > 0;
 	}
 
 	/**

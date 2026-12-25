@@ -6,7 +6,7 @@
  */
 
 /**
- * Allow-lists 100 users per cron run.
+ * Allow-lists 100 users per cron run, leaving users with an approval status alone.
  *
  * @param int $processed Number of users processed.
  */
@@ -20,8 +20,9 @@ function wpau_allowlist_users( $processed = 0 ) {
 	);
 
 	foreach ( $users as $user_id ) {
-		update_user_meta( $user_id, 'wp-approve-user', 'approved' );
-		update_user_meta( $user_id, 'wp-approve-user-mail-sent', true );
+		if ( add_user_meta( $user_id, 'wp-approve-user', 'approved', true ) ) {
+			update_user_meta( $user_id, 'wp-approve-user-mail-sent', true );
+		}
 	}
 
 	$processed += count( $users );

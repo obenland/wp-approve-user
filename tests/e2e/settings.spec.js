@@ -13,6 +13,7 @@
  */
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -43,20 +44,13 @@ function getWpauOption() {
 	}
 }
 
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
-}
-
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
 
 test.describe( 'WP Approve User — settings page rendering', () => {
 	test( 'renders all four fields and the placeholder help text', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		await expect(
@@ -111,7 +105,7 @@ test.describe.serial( 'WP Approve User — settings persistence', () => {
 	} );
 
 	test( 'saving persists all four fields', async ( { page } ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		const approveBody = `Approved USERNAME for BLOG_TITLE — visit BLOG_URL or login at LOGINLINK.`;

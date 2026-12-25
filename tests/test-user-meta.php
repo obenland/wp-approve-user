@@ -35,6 +35,7 @@ class User_Meta extends WP_UnitTestCase {
 		parent::set_up();
 
 		wp_set_current_user( static::$admin->ID );
+		add_filter( 'pre_option_users_can_register', '__return_true' );
 	}
 
 	/**
@@ -64,7 +65,24 @@ class User_Meta extends WP_UnitTestCase {
 		$class->user_register( $user_id );
 
 		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( $user_id ) );
-		$this->assertSame( '1', get_user_meta( $user_id, 'wp-approve-user-new-registration', true ) );
+		$this->assertSame( '', get_user_meta( $user_id, 'wp-approve-user-new-registration', true ) );
+	}
+
+	/**
+	 * Users created by other plugins while registration is closed aren't registrations to approve.
+	 *
+	 * @covers ::user_register
+	 */
+	public function test_user_register_approves_while_registration_is_closed() {
+		remove_filter( 'pre_option_users_can_register', '__return_true' );
+		add_filter( 'pre_option_users_can_register', '__return_zero' );
+		wp_set_current_user( 0 );
+
+		$user_id = static::factory()->user->create();
+		( new Obenland_Wp_Approve_User() )->user_register( $user_id );
+
+		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( $user_id ) );
+		$this->assertSame( '', get_user_meta( $user_id, 'wp-approve-user-new-registration', true ) );
 	}
 
 	/**
@@ -144,16 +162,20 @@ class User_Meta extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Legacy pre-v12 installs stored a `false` boolean (persisted as an
-	 * empty string) to represent pending users. Those rows still exist
-	 * in the database until wpau_upgrade_to_12() migrates them, so the
-	 * login gate must distinguish "meta row missing" (approved) from
+	 * Legacy pre-v12 installs stored booleans, persisted as `'1'` for approved
+	 * and an empty string for pending users. Those rows still exist in the
+	 * database until wpau_upgrade_to_12() migrates them, so the login gate must
+	 * understand them, and distinguish "meta row missing" (approved) from
 	 * "meta row present but empty" (still pending).
 	 *
 	 * @covers ::wp_authenticate_user
 	 * @covers ::user_is_approved
+	 * @dataProvider data_legacy_meta
+	 *
+	 * @param string $meta_value Value in the database.
+	 * @param bool   $can_log_in Whether the user can log in.
 	 */
-	public function test_wp_authenticate_user_empty_legacy_meta_is_still_blocked() {
+	public function test_wp_authenticate_user_understands_legacy_meta( string $meta_value, bool $can_log_in ) {
 		global $wpdb;
 
 		$user = static::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
@@ -170,20 +192,31 @@ class User_Meta extends WP_UnitTestCase {
 			array(
 				'user_id'    => $user->ID,
 				'meta_key'   => 'wp-approve-user',
-				'meta_value' => '',
+				'meta_value' => $meta_value,
 			)
 		);
 		// phpcs:enable WordPress.DB
 		wp_cache_delete( $user->ID, 'user_meta' );
 
-		$this->assertSame( '', Obenland_Wp_Approve_User::read_status_raw( $user->ID ) );
+		$this->assertSame( $meta_value, Obenland_Wp_Approve_User::read_status_raw( $user->ID ) );
 		$this->assertTrue( metadata_exists( 'user', $user->ID, 'wp-approve-user' ) );
 
 		$class  = new Obenland_Wp_Approve_User();
 		$result = $class->wp_authenticate_user( $user );
 
-		$this->assertWPError( $result );
-		$this->assertSame( 'wpau_confirmation_error', $result->get_error_code() );
+		$this->assertSame( ! $can_log_in, is_wp_error( $result ) );
+	}
+
+	/**
+	 * Data provider for test_wp_authenticate_user_understands_legacy_meta.
+	 *
+	 * @return array[]
+	 */
+	public function data_legacy_meta(): array {
+		return array(
+			'approved' => array( '1', true ),
+			'pending'  => array( '', false ),
+		);
 	}
 
 	/**

@@ -8,6 +8,7 @@
  */
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -15,13 +16,6 @@ function wp( args ) {
 	} )
 		.toString()
 		.trim();
-}
-
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
 }
 
 async function selectRow( page, username ) {
@@ -64,7 +58,7 @@ test.describe
 	test( 'admin bulk approves pending users and notice reflects the count', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_pending' );
 
 		await selectRow( page, userA );
@@ -117,7 +111,7 @@ test.describe
 	test( 'admin bulk approves a subset and stays on the unapproved view', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_unapproved' );
 
 		await selectRow( page, userA );
@@ -172,7 +166,7 @@ test.describe
 	test( 'admin bulk unapproves users from All Users view', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		await selectRow( page, userA );
