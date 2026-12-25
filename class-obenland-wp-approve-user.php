@@ -159,7 +159,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * value from inside the callback or from [[read_status_raw]] would
 	 * recurse without this flag.
 	 *
-	 * @since 14
+	 * @since 15
 	 *
 	 * @var bool
 	 */
@@ -173,7 +173,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * `'unapproved'`, so they need to see the raw value rather than the
 	 * boolean the public read filter surfaces to third parties.
 	 *
-	 * @since 14
+	 * @since 15
 	 *
 	 * @param int $user_id User ID.
 	 * @return string The stored status, or '' when no meta row exists.
@@ -209,7 +209,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * expect when short-circuiting: it unwraps `$check[0]` for `$single`
 	 * callers and keeps the array intact for non-single callers.
 	 *
-	 * @since 14
+	 * @since 15
 	 *
 	 * @param mixed  $value     The pre-filter value; non-null when an earlier filter short-circuited.
 	 * @param int    $object_id User ID being read.
