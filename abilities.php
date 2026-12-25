@@ -46,7 +46,7 @@ function wpau_register_abilities() {
 				'properties'           => array(
 					'page'     => array(
 						'type'        => 'integer',
-						'description' => 'The page of results to return.',
+						'description' => 'The page of results to return. Users leave the list once approved or unapproved, so request page 1 again after changing any.',
 						'minimum'     => 1,
 						'default'     => 1,
 					),
