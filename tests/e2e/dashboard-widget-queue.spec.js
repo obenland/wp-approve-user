@@ -43,6 +43,7 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 	test.afterEach( () => cli.deleteUsers( [ ...users, late, reviewer ] ) );
 
 	test( 'the list refills until everyone is reviewed', async ( { page } ) => {
+		cli.createUsers( { [ late ]: 'pending' } );
 		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
@@ -50,22 +51,25 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		const rows = widget.locator( '.wpau-pending-row' );
 		const footer = widget.locator( '.wpau-widget-footer' );
 		await expect( rows ).toHaveCount( ROWS );
-		await expect( footer ).toContainText(
-			`View all ${ ROWS + 1 } pending`
-		);
+		await expect( footer ).toHaveText( `View all ${ ROWS + 2 } pending` );
 
-		for ( let left = ROWS; left >= 0; left-- ) {
+		for ( let left = ROWS + 1; left >= 0; left-- ) {
 			const userId = await rows.first().getAttribute( 'data-user-id' );
 			const row = widget.locator( `[data-user-id="${ userId }"]` );
 			await row.locator( '[data-wpau-action="approve"]' ).click();
 			await expect( row ).toHaveCount( 0 );
 			await expect( rows ).toHaveCount( Math.min( left, ROWS ) );
+			if ( left > ROWS ) {
+				await expect( footer ).toHaveText(
+					`View all ${ left } pending`
+				);
+			}
 			await expect( footer ).toBeVisible( { visible: left > ROWS } );
 		}
 
 		await expect( widget ).toContainText( 'No users awaiting approval.' );
-		expect( cli.getStatuses( users ) ).toEqual(
-			users.map( () => 'approved' )
+		expect( cli.getStatuses( [ ...users, late ] ) ).toEqual(
+			[ ...users, late ].map( () => 'approved' )
 		);
 
 		await page.reload();
@@ -234,9 +238,13 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		);
 		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
+		const footer = page.locator(
+			'#wpau_pending_users .wpau-widget-footer'
+		);
+		await expect( footer ).toBeHidden();
 		cli.createUsers( { [ late ]: 'pending' } );
 		cli.php(
-			`foreach ( explode( ',', '${ users.slice( 1, 3 ) }' ) as $login ) { update_user_meta( get_user_by( 'login', $login )->ID, 'wp-approve-user', 'pending' ); }`
+			`foreach ( explode( ',', '${ users.slice( 1 ) }' ) as $login ) { update_user_meta( get_user_by( 'login', $login )->ID, 'wp-approve-user', 'pending' ); }`
 		);
 
 		await page
@@ -246,7 +254,9 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		await expect(
 			page.locator( '.wpau-pending-row', { hasText: `${ late }@` } )
 		).toBeVisible();
-		await expect( page.locator( '.wpau-pending-row' ) ).toHaveCount( 3 );
+		await expect( page.locator( '.wpau-pending-row' ) ).toHaveCount( ROWS );
+		await expect( footer ).toBeVisible();
+		await expect( footer ).toHaveText( `View all ${ ROWS + 1 } pending` );
 	} );
 
 	test( 'a slow answer does not bring back someone reviewed since', async ( {
