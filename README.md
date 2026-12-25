@@ -6,7 +6,7 @@ Donate link: <https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 14
+Stable tag: 15
 License: GPLv2 or later
 License URI: <https://www.gnu.org/licenses/gpl-2.0.html>
 
@@ -83,12 +83,35 @@ Yes! Under Settings > Approve User, you can choose when to send an email and cus
 
 ## Upgrade Notice
 
+### 15
+
+Fixes pending and unapproved users getting access when registration is closed or the plugin is reactivated. Lets Restrict Content Pro and similar integrations that read `wp-approve-user` meta as a boolean recognize pending and unapproved users again.
+
 ### 14
 
 Fixes Application Password authentication ignoring the approval state. Unapproved and pending accounts can no longer use the REST API or XML-RPC.
 
 
 ## Changelog
+
+### 15
+
+* Keeps pending and unapproved users from logging in while registration is closed. Closing it used to switch off the approval check.
+* Reactivating the plugin or reopening registration no longer approves pending and unapproved users, only users without a status.
+* Users created by an admin, or while registration is closed, are approved right away.
+* Fixes saving the settings on multisite, which ended in an error page.
+* Fixes the Approve and Reject buttons on the network dashboard. On the dashboard of a single site in a network, only super admins see the buttons now, as on the Users screen.
+* Sends new users only one email with a password link when they are approved automatically, or when the approval email contains `RESETLINK`. They used to get two, and the link in the first didn’t work.
+* `USERNAME` in emails is now the name the user logs in with.
+* The unapproval email is also sent when a super admin deletes an unapproved registration in the network admin. The setting now says that the email is sent on deletion.
+* The first time the settings are saved, emails that were left unchecked stay off.
+* Approving a user who is already approved no longer sends emails again.
+* Fixes the Pending and Unapproved views and their counts on the Users tab of a site in the network admin.
+* Fixes auto-approval rules for single IPv6 addresses written in a different notation.
+* No longer stores the IP address of new registrations, and deletes the ones stored by earlier versions.
+* Counts pending and unapproved users only on the screens that show them, instead of on every request.
+* Restores read-side compatibility for third-party integrations (notably Restrict Content Pro) that gate users with `! get_user_meta( $id, 'wp-approve-user', true )`. V13 normalized boolean writes but left reads returning the canonical strings, so pending and unapproved users still appeared “approved” to those consumers. `get_user_meta()` now returns `true` for approved users and `false` for pending and unapproved ones.
+* For developers: code that compares `get_user_meta( $id, 'wp-approve-user', true )` to `'approved'`, `'pending'`, or `'unapproved'` no longer matches. Use `Obenland_Wp_Approve_User::read_status_raw( $id )` to get the stored status instead.
 
 ### 14
 
