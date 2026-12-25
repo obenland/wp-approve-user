@@ -111,7 +111,9 @@ PHPUnit discovers `test-*.php` anywhere under the repo; keep tests in `tests/`, 
 
 `.github/workflows/update-tested-up-to.yml` runs PHPUnit and both Playwright suites against each new WordPress release and then raises `Tested up to` without anyone looking, so specs must neither skip nor retry.
 
-The PHPUnit, coverage and Playwright checks are required on `trunk`, but skip the paths under `paths-ignore` in their workflows. A PR that only touches those, such as `.distignore` or `.wordpress-org/`, stays blocked.
+The coding standards, PHPUnit, coverage and Playwright checks are required on `trunk`. Don’t add `paths:` or `paths-ignore:` filters under `pull_request` in their workflows: a required check that never starts never reports, and the PR can’t be merged.
+
+Actions in `.github/workflows/` are pinned to a full commit, with the version in a comment; Dependabot updates both. A tag can be moved to other code, and some of these steps see the WordPress.org password.
 
 ## Project-specific rules
 

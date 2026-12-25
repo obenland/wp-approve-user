@@ -13,12 +13,6 @@ on:
             - '.gitignore'
     pull_request:
         branches: [trunk]
-        paths-ignore:
-            - 'lang/**'
-            - '.wordpress-org/**'
-            - '.distignore'
-            - '.editorconfig'
-            - '.gitignore'
 
 permissions:
     contents: read
