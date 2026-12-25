@@ -5,7 +5,6 @@ permissions: {}
 
 jobs:
     dependabot:
-        # Author and sender must both be Dependabot, so human pushes to its branches don't qualify.
         if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.sender.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 5
