@@ -142,7 +142,9 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 		).toContainText( /user approved\./i );
 
 		// Verify the meta state actually flipped.
-		const meta = wp( `user meta get ${ unapprovedUser } wp-approve-user` );
+		const meta = wp(
+			`user meta get ${ unapprovedUser } wp-approve-user --skip-plugins`
+		);
 		expect( meta ).toBe( 'approved' );
 	} );
 
@@ -163,7 +165,9 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 			page.locator( '#setting-error-wpau-unapproved' )
 		).toContainText( /user unapproved\./i );
 
-		const meta = wp( `user meta get ${ approvedUser } wp-approve-user` );
+		const meta = wp(
+			`user meta get ${ approvedUser } wp-approve-user --skip-plugins`
+		);
 		expect( meta ).toBe( 'unapproved' );
 	} );
 } );

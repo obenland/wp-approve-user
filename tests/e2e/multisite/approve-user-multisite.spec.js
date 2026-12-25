@@ -144,7 +144,9 @@ test.describe
 			page.locator( '#setting-error-wpau-approved' )
 		).toContainText( /user approved\./i );
 
-		const meta = wp( `user meta get ${ rowUser } wp-approve-user` );
+		const meta = wp(
+			`user meta get ${ rowUser } wp-approve-user --skip-plugins`
+		);
 		expect( meta ).toBe( 'approved' );
 	} );
 
@@ -169,7 +171,9 @@ test.describe
 			page.locator( '#setting-error-wpau-approved' )
 		).toContainText( /user approved\./i );
 
-		const meta = wp( `user meta get ${ bulkUser } wp-approve-user` );
+		const meta = wp(
+			`user meta get ${ bulkUser } wp-approve-user --skip-plugins`
+		);
 		expect( meta ).toBe( 'approved' );
 	} );
 } );
@@ -225,7 +229,7 @@ test.describe.serial( 'WP Approve User multisite — per-site row action', () =>
 		// the meta is updated, so we don't assert on the success notice
 		// here. The meta change is the load-bearing assertion.
 		const meta = wp(
-			`user meta get ${ siteUser } wp-approve-user --url=localhost:8890/sub`
+			`user meta get ${ siteUser } wp-approve-user --skip-plugins --url=localhost:8890/sub`
 		);
 		expect( meta ).toBe( 'approved' );
 	} );
