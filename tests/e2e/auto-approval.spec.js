@@ -9,60 +9,17 @@
  * This covers the rule-gated approval behavior, but it does not exercise the
  * browser-based registration flow through `wp-login.php`.
  */
-const { test, expect } = require( '@playwright/test' );
-const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
-
-function setWpauOption( value ) {
-	const encoded = Buffer.from( JSON.stringify( value ) ).toString( 'base64' );
-	const php = `update_option('wp-approve-user', json_decode(base64_decode('${ encoded }'), true));`;
-	execSync( `${ process.env.WP_COMMAND } eval ${ JSON.stringify( php ) }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} );
-}
-
-function getWpauOption() {
-	try {
-		const raw = wp( 'option get wp-approve-user --format=json' );
-		return JSON.parse( raw );
-	} catch {
-		return null;
-	}
-}
-
+const cli = createCli();
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
 
 test.describe.serial( 'WP Approve User — auto-approval rules', () => {
-	let original = null;
-
-	test.beforeAll( () => {
-		original = getWpauOption();
-	} );
-
-	test.afterAll( () => {
-		try {
-			if ( original ) {
-				setWpauOption( original );
-			} else {
-				wp( 'option delete wp-approve-user' );
-			}
-		} catch {
-			// Best-effort.
-		}
-	} );
+	test.afterAll( () => cli.setSettings( null ) );
 
 	test( 'admin adds an email_domain rule via the settings page', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		await expect(
@@ -94,84 +51,36 @@ test.describe.serial( 'WP Approve User — auto-approval rules', () => {
 		).toHaveValue( 'example.test' );
 
 		// Stored in the canonical shape.
-		const stored = getWpauOption();
+		const stored = JSON.parse(
+			cli.php( `echo wp_json_encode( get_option( 'wp-approve-user' ) );` )
+		);
 		expect( stored ).toBeTruthy();
 		expect( stored.auto_approve_rules ).toEqual( [
 			{ type: 'email_domain', value: 'example.test' },
 		] );
 	} );
 
-	test( 'user registering with matching email is auto-approved', async () => {
-		const username = `wpau-auto-${ Date.now() }`;
-		const email = `${ username }@example.test`;
+	for ( const [ kind, domain, status ] of [
+		[ 'matching email is auto-approved', 'example.test', 'approved' ],
+		[ 'non-matching email stays pending', 'other.test', 'pending' ],
+	] ) {
+		test( `user registering with ${ kind }`, async () => {
+			const username = `wpau-auto-${ Date.now() }`;
 
-		try {
-			wp(
-				`user create ${ username } ${ email } --role=subscriber --user_pass=Correct-Horse-Battery-Staple-1 --porcelain`
-			);
-
-			/*
-			 * `wp user create` runs as the admin context inside wp-cli, which means
-			 * user_register() sees `create_users` capabilities and writes 'approved'
-			 * *before* the auto-approval handler runs. That is the documented
-			 * admin-bypass path, so we explicitly reset the meta to 'pending' and
-			 * invoke the auto-approval handler from scratch via `wp eval`.
-			 */
-			wp( `user meta update ${ username } wp-approve-user pending` );
-
-			const php = `Obenland_Wp_Approve_User::get_instance()->auto_approve_user( (int) get_user_by('login', '${ username }')->ID );`;
-			const encoded = Buffer.from( php ).toString( 'base64' );
-			execSync(
-				`${ process.env.WP_COMMAND } eval ${ JSON.stringify(
-					`eval(base64_decode('${ encoded }'));`
-				) }`,
-				{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
-			);
-
-			expect(
-				wp(
-					`user meta get ${ username } wp-approve-user --skip-plugins`
-				)
-			).toBe( 'approved' );
-		} finally {
 			try {
-				wp( `user delete ${ username } --yes` );
-			} catch {
-				// Best-effort.
+				// WP-CLI may create users, so the rules didn't apply yet.
+				cli.createUsers(
+					{ [ username ]: 'pending' },
+					`
+						wp_update_user( array( 'ID' => $ids['${ username }'], 'user_email' => '${ username }@${ domain }' ) );
+						Obenland_Wp_Approve_User::get_instance()->auto_approve_user( $ids['${ username }'] );
+					`
+				);
+
+				expect( cli.getStatuses( [ username ] ) ).toEqual( [ status ] );
+			} finally {
+				cli.deleteUsers( [ username ] );
 			}
-		}
-	} );
-
-	test( 'user registering with non-matching email stays pending', async () => {
-		const username = `wpau-noauto-${ Date.now() }`;
-		const email = `${ username }@other.test`;
-
-		try {
-			wp(
-				`user create ${ username } ${ email } --role=subscriber --user_pass=Correct-Horse-Battery-Staple-1 --porcelain`
-			);
-			wp( `user meta update ${ username } wp-approve-user pending` );
-
-			const php = `Obenland_Wp_Approve_User::get_instance()->auto_approve_user( (int) get_user_by('login', '${ username }')->ID );`;
-			const encoded = Buffer.from( php ).toString( 'base64' );
-			execSync(
-				`${ process.env.WP_COMMAND } eval ${ JSON.stringify(
-					`eval(base64_decode('${ encoded }'));`
-				) }`,
-				{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
-			);
-
-			expect(
-				wp(
-					`user meta get ${ username } wp-approve-user --skip-plugins`
-				)
-			).toBe( 'pending' );
-		} finally {
-			try {
-				wp( `user delete ${ username } --yes` );
-			} catch {
-				// Best-effort.
-			}
-		}
-	} );
+		} );
+	}
 } );

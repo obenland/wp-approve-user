@@ -6,55 +6,32 @@
  * unapprove flow, the per-status visibility rules, and the rule that the
  * current user never sees row actions on their own row.
  */
-const { execSync } = require( 'node:child_process' );
-const { test, expect, logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
+const cli = createCli();
+
+test.use( { jsCoverage: true } );
 
 test.describe.serial( 'WP Approve User — row action visibility', () => {
 	const stamp = Date.now();
 	const pendingUser = `wpau-row-pending-${ stamp }`;
 	const approvedUser = `wpau-row-approved-${ stamp }`;
 	const unapprovedUser = `wpau-row-unapproved-${ stamp }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
 
-	test.beforeAll( () => {
-		wp(
-			`user create ${ pendingUser } ${ pendingUser }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-		);
-		wp( `user meta update ${ pendingUser } wp-approve-user pending` );
-
-		wp(
-			`user create ${ approvedUser } ${ approvedUser }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-		);
-		wp( `user meta update ${ approvedUser } wp-approve-user approved` );
-
-		wp(
-			`user create ${ unapprovedUser } ${ unapprovedUser }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-		);
-		wp( `user meta update ${ unapprovedUser } wp-approve-user unapproved` );
-	} );
-
-	test.afterAll( () => {
-		for ( const user of [ pendingUser, approvedUser, unapprovedUser ] ) {
-			try {
-				wp( `user delete ${ user } --yes` );
-			} catch {
-				// Cleanup is best-effort.
-			}
-		}
-	} );
+	test.beforeAll( () =>
+		cli.createUsers( {
+			[ pendingUser ]: 'pending',
+			[ approvedUser ]: 'approved',
+			[ unapprovedUser ]: 'unapproved',
+		} )
+	);
+	test.afterAll( () =>
+		cli.deleteUsers( [ pendingUser, approvedUser, unapprovedUser ] )
+	);
 
 	test( 'pending user shows both Approve and Unapprove row links', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_pending' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -68,9 +45,8 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	} );
 
 	test( 'approved user only shows the Unapprove row link', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -84,9 +60,8 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	} );
 
 	test( 'unapproved user only shows the Approve row link', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_unapproved' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -100,9 +75,8 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	} );
 
 	test( 'rows of pending and unapproved users are highlighted', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( `/wp-admin/users.php?s=${ stamp }` );
 		const row = ( user ) =>
 			page.locator( '#the-list tr', { hasText: user } );
@@ -122,9 +96,8 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	} );
 
 	test( 'admin does not see approve/unapprove links on their own row', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const adminRow = page
@@ -140,9 +113,8 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 	} );
 
 	test( 'admin approves an unapproved user via the row action', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_unapproved' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -157,16 +129,14 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 		).toContainText( /user approved\./i );
 
 		// Verify the meta state actually flipped.
-		const meta = wp(
-			`user meta get ${ unapprovedUser } wp-approve-user --skip-plugins`
-		);
-		expect( meta ).toBe( 'approved' );
+		expect( cli.getStatuses( [ unapprovedUser ] ) ).toEqual( [
+			'approved',
+		] );
 	} );
 
 	test( 'admin unapproves an approved user via the row action', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const userRow = page.locator( '#the-list tr', {
@@ -180,9 +150,8 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 			page.locator( '#setting-error-wpau-unapproved' )
 		).toContainText( /user unapproved\./i );
 
-		const meta = wp(
-			`user meta get ${ approvedUser } wp-approve-user --skip-plugins`
-		);
-		expect( meta ).toBe( 'unapproved' );
+		expect( cli.getStatuses( [ approvedUser ] ) ).toEqual( [
+			'unapproved',
+		] );
 	} );
 } );

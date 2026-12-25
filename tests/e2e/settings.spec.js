@@ -11,46 +11,15 @@
  *     the wp-approve-user-mail-sent meta (the most reliable signal that the
  *     wp_mail() call ran without standing up a mail server).
  */
-const { test, expect } = require( '@playwright/test' );
-const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
-
-// Update the wp-approve-user option from a JS object without going through a
-// shell-quoted JSON string (the default email bodies can contain single
-// quotes). We base64-encode and decode inside a wp eval call.
-function setWpauOption( value ) {
-	const encoded = Buffer.from( JSON.stringify( value ) ).toString( 'base64' );
-	const php = `update_option('wp-approve-user', json_decode(base64_decode('${ encoded }'), true));`;
-	execSync( `${ process.env.WP_COMMAND } eval ${ JSON.stringify( php ) }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} );
-}
-
-function getWpauOption() {
-	try {
-		const raw = wp( 'option get wp-approve-user --format=json' );
-		return JSON.parse( raw );
-	} catch {
-		// Option may not exist in the DB yet (plugin defaults are lazy).
-		return null;
-	}
-}
-
+const cli = createCli();
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
 
 test.describe( 'WP Approve User — settings page rendering', () => {
 	test( 'renders all four fields and the placeholder help text', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		await expect(
@@ -87,9 +56,8 @@ test.describe( 'WP Approve User — settings page rendering', () => {
 
 test.describe( 'WP Approve User — support the author', () => {
 	test( 'the Plugins screen links to the donation page', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/plugins.php' );
 		await expect(
 			page
@@ -102,9 +70,8 @@ test.describe( 'WP Approve User — support the author', () => {
 	} );
 
 	test( 'the settings page has a donation box and the latest news', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		await expect(
@@ -125,26 +92,9 @@ test.describe( 'WP Approve User — support the author', () => {
 } );
 
 test.describe.serial( 'WP Approve User — settings persistence', () => {
-	let original = null;
+	test.afterAll( () => cli.setSettings( null ) );
 
-	test.beforeAll( () => {
-		original = getWpauOption();
-	} );
-
-	test.afterAll( () => {
-		try {
-			if ( original ) {
-				setWpauOption( original );
-			} else {
-				wp( 'option delete wp-approve-user' );
-			}
-		} catch {
-			// Best-effort restore.
-		}
-	} );
-
-	test( 'saving persists all four fields', async ( { page } ) => {
-		await logIn( page, 'admin', 'password' );
+	test( 'saving persists all four fields', async ( { adminPage: page } ) => {
 		await page.goto( SETTINGS_URL );
 
 		const approveBody = `Approved USERNAME for BLOG_TITLE — visit BLOG_URL or login at LOGINLINK.`;
@@ -180,14 +130,10 @@ test.describe.serial( 'WP Approve User — settings persistence', () => {
 test.describe.serial( 'WP Approve User — approval email dispatch flag', () => {
 	const stamp = Date.now();
 	const username = `wpau-mail-${ stamp }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
-	let original = null;
 
 	test.beforeAll( () => {
-		original = getWpauOption();
-		// Enable the approve email and provide a body that exercises every
-		// placeholder so the populate_message() path runs.
-		setWpauOption( {
+		// The body exercises every placeholder.
+		cli.setSettings( {
 			'wpau-send-approve-email': true,
 			'wpau-send-unapprove-email': true,
 			'wpau-approve-email':
@@ -195,28 +141,12 @@ test.describe.serial( 'WP Approve User — approval email dispatch flag', () => 
 			'wpau-unapprove-email':
 				'Sorry USERNAME, your BLOG_TITLE registration was declined.',
 		} );
-
-		wp(
-			`user create ${ username } ${ username }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-		);
-		wp( `user meta update ${ username } wp-approve-user pending` );
+		cli.createUsers( { [ username ]: 'pending' } );
 	} );
 
 	test.afterAll( () => {
-		try {
-			wp( `user delete ${ username } --yes` );
-		} catch {
-			// Best-effort.
-		}
-		try {
-			if ( original ) {
-				setWpauOption( original );
-			} else {
-				wp( 'option delete wp-approve-user' );
-			}
-		} catch {
-			// Best-effort.
-		}
+		cli.deleteUsers( [ username ] );
+		cli.setSettings( null );
 	} );
 
 	test( 'approving with email enabled sends mail and sets the mail-sent meta', async () => {
@@ -225,43 +155,36 @@ test.describe.serial( 'WP Approve User — approval email dispatch flag', () => 
 		// transport actually being able to deliver. The stub captures the
 		// recipient and subject, and short-circuits to a successful return,
 		// which is what makes the plugin set wp-approve-user-mail-sent.
-		const userId = parseInt(
-			wp( `user get ${ username } --field=ID` ),
-			10
-		);
-		expect( Number.isFinite( userId ) ).toBe( true );
-
-		const php = `add_filter('pre_wp_mail', function($null, $atts) { update_option('wpau_test_last_mail_to', is_array($atts['to']) ? $atts['to'][0] : $atts['to']); update_option('wpau_test_last_mail_subject', $atts['subject']); update_option('wpau_test_last_mail_body', $atts['message']); return true; }, 10, 2); update_user_meta(${ userId }, 'wp-approve-user', 'approved'); do_action('wpau_approve', ${ userId });`;
-		const encoded = Buffer.from( php ).toString( 'base64' );
-		execSync(
-			`${ process.env.WP_COMMAND } eval ${ JSON.stringify(
-				`eval(base64_decode('${ encoded }'));`
-			) }`,
-			{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
+		const [ sent, to, body ] = JSON.parse(
+			cli.php( `
+				add_filter( 'pre_wp_mail', function ( $null, $atts ) {
+					update_option( 'wpau_test_last_mail_to', is_array( $atts['to'] ) ? $atts['to'][0] : $atts['to'] );
+					update_option( 'wpau_test_last_mail_subject', $atts['subject'] );
+					update_option( 'wpau_test_last_mail_body', $atts['message'] );
+					return true;
+				}, 10, 2 );
+				$id = get_user_by( 'login', '${ username }' )->ID;
+				update_user_meta( $id, 'wp-approve-user', 'approved' );
+				do_action( 'wpau_approve', $id );
+				echo wp_json_encode( array(
+					get_user_meta( $id, 'wp-approve-user-mail-sent', true ),
+					get_option( 'wpau_test_last_mail_to' ),
+					get_option( 'wpau_test_last_mail_body' ),
+				) );
+				delete_option( 'wpau_test_last_mail_to' );
+				delete_option( 'wpau_test_last_mail_subject' );
+				delete_option( 'wpau_test_last_mail_body' );
+			` )
 		);
 
 		// Plugin should have flipped the mail-sent meta now that wp_mail()
 		// returned true via our stub.
-		expect(
-			wp( `user meta get ${ username } wp-approve-user-mail-sent` )
-		).toBe( '1' );
+		expect( sent ).toBe( '1' );
 
 		// And the recipient + a placeholder-substituted body should be
 		// recorded.
-		expect( wp( `option get wpau_test_last_mail_to` ) ).toBe(
-			`${ username }@example.test`
-		);
-		const body = wp( `option get wpau_test_last_mail_body` );
+		expect( to ).toBe( `${ username }@example.test` );
 		expect( body ).toContain( username );
 		expect( body ).not.toContain( 'USERNAME' );
-
-		// Cleanup the assertion options.
-		try {
-			wp( `option delete wpau_test_last_mail_to` );
-			wp( `option delete wpau_test_last_mail_subject` );
-			wp( `option delete wpau_test_last_mail_body` );
-		} catch {
-			// Best-effort.
-		}
 	} );
 } );

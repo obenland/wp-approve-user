@@ -14,27 +14,17 @@
  * The dismissal is recorded in per-user meta, so the spec resets that meta
  * before and after to stay independent of run order.
  */
-const { execSync } = require( 'node:child_process' );
-const { test, expect, logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
+const cli = createCli();
 
-function resetDismissal() {
-	try {
-		wp(
-			'user meta delete admin wp-approve-user-from-address-hint-dismissed'
-		);
-	} catch {
-		// Best-effort cleanup: wp-cli exits non-zero when the meta key isn't
-		// set, which is the expected case on a clean run.
-	}
-}
+test.use( { jsCoverage: true } );
+
+/** Brings the hint back. */
+const resetDismissal = () =>
+	cli.php(
+		`delete_user_meta( get_user_by( 'login', 'admin' )->ID, 'wp-approve-user-from-address-hint-dismissed' );`
+	);
 
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
 
@@ -43,9 +33,8 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 	test.afterAll( resetDismissal );
 
 	test( 'links the plugin name to the info modal with a dismiss control', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		const hint = page.locator( '.wpau-from-address-hint' );
@@ -70,9 +59,8 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 	} );
 
 	test( 'dismissing via the × persists across reloads', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		const hint = page.locator( '.wpau-from-address-hint' );
@@ -94,7 +82,7 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 	} );
 
 	test( 'dismissing also works in browsers that block beacons', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		resetDismissal();
 		await page.addInitScript( () => {
@@ -103,7 +91,6 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 		const errors = [];
 		page.on( 'pageerror', ( error ) => errors.push( error.message ) );
 
-		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 		const hint = page.locator( '.wpau-from-address-hint' );
 		const isDismissal = ( request ) =>

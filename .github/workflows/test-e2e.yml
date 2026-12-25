@@ -42,23 +42,12 @@ jobs:
             - name: Install npm dependencies
               run: npm ci
 
-            - name: Cache Playwright browsers
-              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              id: playwright-cache
-              with:
-                  path: ~/.cache/ms-playwright
-                  key: playwright-${{ hashFiles('package-lock.json') }}
-
-            - name: Install Playwright browsers
-              if: steps.playwright-cache.outputs.cache-hit != 'true'
-              run: npx playwright install --with-deps chromium
-
-            - name: Install Playwright system deps
-              if: steps.playwright-cache.outputs.cache-hit == 'true'
-              run: npx playwright install-deps chromium
-
-            - name: Start WordPress environment
-              run: npm run start
+            - name: Start WordPress environment and install the browser
+              # The runner has the system packages. Installing them again slows down the start of WordPress.
+              run: |
+                  node_modules/.bin/playwright install --only-shell chromium &
+                  npm run start
+                  wait $!
 
             - name: Run Playwright tests
               run: npm run test:e2e
@@ -94,23 +83,12 @@ jobs:
             - name: Install npm dependencies
               run: npm ci
 
-            - name: Cache Playwright browsers
-              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              id: playwright-cache
-              with:
-                  path: ~/.cache/ms-playwright
-                  key: playwright-${{ hashFiles('package-lock.json') }}
-
-            - name: Install Playwright browsers
-              if: steps.playwright-cache.outputs.cache-hit != 'true'
-              run: npx playwright install --with-deps chromium
-
-            - name: Install Playwright system deps
-              if: steps.playwright-cache.outputs.cache-hit == 'true'
-              run: npx playwright install-deps chromium
-
-            - name: Start multisite WordPress environment
-              run: npm run start:multisite
+            - name: Start multisite WordPress environment and install the browser
+              # The runner has the system packages. Installing them again slows down the start of WordPress.
+              run: |
+                  node_modules/.bin/playwright install --only-shell chromium &
+                  npm run start:multisite
+                  wait $!
 
             - name: Run Playwright multisite tests
               run: npm run test:e2e:multisite

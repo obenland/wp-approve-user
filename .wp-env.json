@@ -15,6 +15,6 @@
 		"SCRIPT_DEBUG": true
 	},
 	"lifecycleScripts": {
-		"afterStart": "bash -c 'set -e; npx wp-env run cli wp plugin activate wp-approve-user; npx wp-env run cli wp option update users_can_register 1'"
+		"afterStart": "wp-env run cli bash -c 'wp plugin activate wp-approve-user && wp option update users_can_register 1'"
 	}
 }
