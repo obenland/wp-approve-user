@@ -42,7 +42,7 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 		}
 	} );
 
-	test( 'widget lists pending users with per-row actions and a view-all footer', async ( {
+	test( 'widget lists pending users with per-row actions', async ( {
 		page,
 	} ) => {
 		await logIn( page, 'admin', 'password' );
@@ -65,9 +65,8 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 			approveRow.locator( '[data-wpau-action="unapprove"]' )
 		).toBeVisible();
 
-		await expect( widget.locator( '.wpau-widget-footer' ) ).toContainText(
-			/View all \d+ pending/
-		);
+		// The list shows everyone, so there is no more to view.
+		await expect( widget.locator( '.wpau-widget-footer' ) ).toBeHidden();
 	} );
 
 	test( 'approve from the widget flips the user and removes the row', async ( {

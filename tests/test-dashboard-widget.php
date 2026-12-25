@@ -158,7 +158,25 @@ class WPAU_Dashboard_Widget_Test extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'data-wpau-action="approve"', $html );
 		$this->assertStringContainsString( 'data-wpau-action="unapprove"', $html );
 		$this->assertStringContainsString( 'wpau-pending-list', $html );
-		$this->assertStringContainsString( 'View all 3 pending', $html );
+	}
+
+	/**
+	 * The link to the full list is hidden while the widget lists every pending user.
+	 *
+	 * @covers ::render_widget
+	 */
+	public function test_render_widget_hides_link_when_it_lists_everyone(): void {
+		$widget = new WPAU_Dashboard_Widget();
+		$ids    = $this->seed_pending_users( WPAU_Dashboard_Widget::ROWS + 1 );
+
+		ob_start();
+		$widget->render_widget();
+		$this->assertStringContainsString( '<p class="wpau-widget-footer"><a', ob_get_clean() );
+
+		update_user_meta( $ids[0], 'wp-approve-user', 'approved' );
+		ob_start();
+		$widget->render_widget();
+		$this->assertStringContainsString( '<p class="wpau-widget-footer" hidden>', ob_get_clean() );
 	}
 
 	/**

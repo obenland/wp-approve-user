@@ -103,15 +103,11 @@ test.describe( 'WP Approve User multisite — users', () => {
 		const widget = page.locator( '#wpau_pending_users' );
 		const row = ( user ) =>
 			widget.locator( '.wpau-pending-row', { hasText: user } );
-		await expect( widget.locator( '.wpau-widget-footer' ) ).toContainText(
-			'View all 3 pending'
-		);
+		await expect( widget.locator( '.wpau-pending-row' ) ).toHaveCount( 3 );
 
 		await row( siteUser ).locator( '[data-wpau-action="approve"]' ).click();
 		await expect( row( siteUser ) ).toHaveCount( 0 );
-		await expect( widget.locator( '.wpau-widget-footer' ) ).toContainText(
-			'View all 2 pending'
-		);
+		await expect( widget.locator( '.wpau-pending-row' ) ).toHaveCount( 2 );
 
 		await row( reject ).locator( '[data-wpau-action="unapprove"]' ).click();
 		await expect( row( reject ) ).toHaveCount( 0 );
