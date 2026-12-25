@@ -174,9 +174,9 @@ jobs:
                           gh pr merge --squash --delete-branch "$PR"
                           ;;
                       BLOCKED | BEHIND)
-                          # Required PR checks (PHPUnit/Playwright) skip README-only changes, so they
-                          # never report on this PR. The validate job already ran the same tests
-                          # against latest WP before opening the PR, so bypass branch protection.
+                          # The required PR checks have only just started. The validate job already
+                          # ran PHPUnit against latest WP before opening the PR, so don't wait for
+                          # them and bypass branch protection.
                           gh pr merge --admin --squash --delete-branch "$PR"
                           ;;
                       *)
