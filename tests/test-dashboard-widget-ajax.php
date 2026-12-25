@@ -125,19 +125,22 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * The approve response includes the next off-screen pending user so the client can refill its row slot.
+	 * The approve response includes everyone the client may need to refill its list.
+	 *
+	 * Someone who registered since the page loaded pushes the listed users down the queue, so sending
+	 * only the user in last place would repeat one the client already lists.
 	 *
 	 * @covers ::ajax_approve
 	 * @covers ::transition_payload
-	 * @covers ::get_pending_users_slice
 	 */
-	public function test_ajax_approve_returns_next_row_when_more_pending_remain() {
+	public function test_ajax_approve_returns_users_to_refill_the_list() {
 		$ids = array();
-		for ( $i = 0; $i < WPAU_Dashboard_Widget::ROWS + 2; $i++ ) {
+		for ( $i = 0; $i < 2 * WPAU_Dashboard_Widget::ROWS + 2; $i++ ) {
 			$ids[] = $this->make_pending( "refill-{$i}@example.test" );
 		}
 
-		$target = $ids[0];
+		// The latest registration comes first in the queue.
+		$target = array_pop( $ids );
 
 		$_POST['action']  = 'wpau_dashboard_approve';
 		$_POST['user_id'] = $target;
@@ -146,18 +149,20 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 		$response = $this->dispatch( 'wpau_dashboard_approve' );
 
 		$this->assertTrue( $response['success'] );
-		$this->assertNotSame( '', $response['data']['next_row'] );
-		$this->assertStringContainsString( 'class="wpau-pending-row"', $response['data']['next_row'] );
-		$this->assertStringNotContainsString( 'data-user-id="' . $target . '"', $response['data']['next_row'] );
+		preg_match_all( '/<li class="wpau-pending-row" data-user-id="(\d+)"/', $response['data']['next_rows'], $matches );
+		$this->assertSame(
+			array_slice( array_reverse( $ids ), 0, 2 * WPAU_Dashboard_Widget::ROWS ),
+			array_map( 'intval', $matches[1] )
+		);
 	}
 
 	/**
-	 * The approve response omits next_row when fewer than ROWS pending users remain.
+	 * The approve response contains no rows when nobody else is waiting.
 	 *
 	 * @covers ::ajax_approve
 	 * @covers ::transition_payload
 	 */
-	public function test_ajax_approve_returns_empty_next_row_when_queue_drains() {
+	public function test_ajax_approve_returns_no_rows_when_queue_drains() {
 		$user_id = $this->make_pending( 'drain@example.test' );
 
 		$_POST['action']  = 'wpau_dashboard_approve';
@@ -167,7 +172,7 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 		$response = $this->dispatch( 'wpau_dashboard_approve' );
 
 		$this->assertTrue( $response['success'] );
-		$this->assertSame( '', $response['data']['next_row'] );
+		$this->assertSame( '', $response['data']['next_rows'] );
 	}
 
 	/**
@@ -412,39 +417,6 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * Refresh handler returns HTML for the current pending batch.
-	 *
-	 * @covers ::ajax_refresh
-	 */
-	public function test_ajax_refresh_returns_html_rows() {
-		$id1 = $this->make_pending( 'a@example.test' );
-		$id2 = $this->make_pending( 'b@example.test' );
-
-		$_POST['action'] = 'wpau_dashboard_refresh';
-		$_POST['nonce']  = wp_create_nonce( 'wpau-dashboard-refresh' );
-
-		$response = $this->dispatch( 'wpau_dashboard_refresh' );
-
-		$this->assertTrue( $response['success'] );
-		$this->assertStringContainsString( 'data-user-id="' . $id1 . '"', $response['data']['html'] );
-		$this->assertStringContainsString( 'data-user-id="' . $id2 . '"', $response['data']['html'] );
-		$this->assertSame( 2, $response['data']['pending_count'] );
-	}
-
-	/**
-	 * Refresh handler rejects requests without a valid nonce.
-	 *
-	 * @covers ::ajax_refresh
-	 */
-	public function test_ajax_refresh_rejects_bad_nonce() {
-		$_POST['action'] = 'wpau_dashboard_refresh';
-		$_POST['nonce']  = 'bogus';
-
-		$this->expectException( WPAjaxDieStopException::class );
-		$this->_handleAjax( 'wpau_dashboard_refresh' );
-	}
-
-	/**
 	 * Site admins on multisite can't approve users, same as on the Users screen.
 	 *
 	 * @covers ::ajax_approve
@@ -478,7 +450,6 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 	 * The network dashboard covers users of all sites, but only for those who manage the network's users.
 	 *
 	 * @covers ::ajax_approve
-	 * @covers ::ajax_refresh
 	 * @covers ::get_scope_blog_id
 	 */
 	public function test_ajax_network_dashboard_covers_all_sites() {
@@ -505,32 +476,6 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 		$this->assertSame( 1, $response['data']['pending_count'] );
 
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		$this->_last_response = '';
-		$_POST                = array(
-			'action' => 'wpau_dashboard_refresh',
-			'nonce'  => wp_create_nonce( 'wpau-dashboard-refresh' ),
-		);
-
-		$response = $this->dispatch( 'wpau_dashboard_refresh' );
-
-		$this->assertSame( 0, $response['data']['pending_count'] );
-		$this->assertSame( '', $response['data']['html'] );
-	}
-
-	/**
-	 * Refresh handler rejects callers without promote_users.
-	 *
-	 * @covers ::ajax_refresh
-	 */
-	public function test_ajax_refresh_rejects_without_cap() {
-		wp_set_current_user( self::$subscriber->ID );
-
-		$_POST['action'] = 'wpau_dashboard_refresh';
-		$_POST['nonce']  = wp_create_nonce( 'wpau-dashboard-refresh' );
-
-		$response = $this->dispatch( 'wpau_dashboard_refresh' );
-
-		$this->assertFalse( $response['success'] );
-		$this->assertSame( 'cap', $response['data']['code'] );
+		$this->assertSame( 0, ( new WPAU_Dashboard_Widget() )->get_pending_count() );
 	}
 }

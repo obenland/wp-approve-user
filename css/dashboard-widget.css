@@ -63,10 +63,6 @@
 	margin: 8px 0 0;
 }
 
-.wpau-widget-refresh {
-	margin: 0;
-}
-
 @media ( prefers-reduced-motion: reduce ) {
 
 	.wpau-pending-row.is-removing {

@@ -182,6 +182,28 @@ class WPAU_Dashboard_Widget_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Users who registered in the same second are listed in the same order on each request.
+	 *
+	 * @covers ::get_pending_users
+	 */
+	public function test_get_pending_users_orders_equal_registration_dates() {
+		$ids = $this->seed_pending_users( WPAU_Dashboard_Widget::ROWS + 2 );
+		foreach ( $ids as $id ) {
+			wp_update_user(
+				array(
+					'ID'              => $id,
+					'user_registered' => '2026-01-02 03:04:05',
+				)
+			);
+		}
+
+		$this->assertSame(
+			array_slice( array_reverse( $ids ), 0, WPAU_Dashboard_Widget::ROWS ),
+			wp_list_pluck( ( new WPAU_Dashboard_Widget() )->get_pending_users( WPAU_Dashboard_Widget::ROWS ), 'ID' )
+		);
+	}
+
+	/**
 	 * Network dashboard renders the network URL in the footer.
 	 *
 	 * @covers ::render_widget
@@ -305,7 +327,6 @@ class WPAU_Dashboard_Widget_Test extends WP_UnitTestCase {
 		$this->assertNotFalse( has_action( 'admin_enqueue_scripts', array( $widget, 'enqueue_assets' ) ) );
 		$this->assertNotFalse( has_action( 'wp_ajax_wpau_dashboard_approve', array( $widget, 'ajax_approve' ) ) );
 		$this->assertNotFalse( has_action( 'wp_ajax_wpau_dashboard_unapprove', array( $widget, 'ajax_unapprove' ) ) );
-		$this->assertNotFalse( has_action( 'wp_ajax_wpau_dashboard_refresh', array( $widget, 'ajax_refresh' ) ) );
 	}
 
 	/**
