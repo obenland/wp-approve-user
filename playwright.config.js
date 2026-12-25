@@ -9,6 +9,8 @@ module.exports = defineConfig( {
 	forbidOnly: !! process.env.CI,
 	workers: 1,
 	timeout: 60000,
+	// WordPress sometimes takes longer than the usual five seconds to answer.
+	expect: { timeout: 15000 },
 	reporter: process.env.CI
 		? [ [ 'github' ], [ 'html', { open: 'never' } ] ]
 		: 'list',
