@@ -22,7 +22,7 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  tag=$(sed -nE '/^Stable tag:/{s/^Stable tag:[[:space:]]+//;s/[[:space:]]+$//;p;q;}' README.md)
+                  tag=$(grep -m 1 -oE '^Stable tag:[[:space:]]+[^[:space:]]+' README.md | awk '{print $NF}')
                   status=$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 30 --max-time 60 --retry 3 --retry-delay 2 "https://plugins.svn.wordpress.org/wp-approve-user/tags/$tag/README.md")
                   case "$status" in
                       200)
