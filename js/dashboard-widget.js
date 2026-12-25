@@ -74,6 +74,12 @@
 		}, 200 );
 	}
 
+	/**
+	 * Fills the list up with the next users, or says that nobody is waiting.
+	 *
+	 * @param {HTMLElement} list List of pending users.
+	 * @param {string}      html Rows of the next users.
+	 */
 	function refill( list, html ) {
 		const template = document.createElement( 'template' );
 		template.innerHTML = html;
