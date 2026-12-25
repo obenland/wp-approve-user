@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: WPAU Mail Capture (test fixture)
- * Description: Captures outgoing mail to an option for the multisite Playwright suite. Dev only — never ships.
+ * Description: Captures outgoing mail to an option for the Playwright suites. Dev only — never ships.
  * Author: WP Approve User test fixtures
  *
  * @package wp-approve-user

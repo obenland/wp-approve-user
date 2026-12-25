@@ -16,6 +16,7 @@
  */
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -36,18 +37,6 @@ function resetDismissal() {
 	}
 }
 
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	// Wait for the post-login redirect so the auth cookie is set before the
-	// test navigates on; otherwise the next goto can race as logged-out.
-	await Promise.all( [
-		page.waitForURL( '**/wp-admin/**' ),
-		page.locator( '#wp-submit' ).click(),
-	] );
-}
-
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
 
 test.describe.serial( 'WP Approve User — Change From Address hint', () => {
@@ -57,7 +46,7 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 	test( 'links the plugin name to the info modal with a dismiss control', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		const hint = page.locator( '.wpau-from-address-hint' );
@@ -84,13 +73,12 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 	test( 'dismissing via the × persists across reloads', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		const hint = page.locator( '.wpau-from-address-hint' );
 
-		// The × records the dismissal in the background, then core removes the
-		// notice. Wait for that request so the reload sees the persisted state.
+		// The × saves the dismissal in the background; make sure that request was sent before reloading.
 		const dismissed = page.waitForRequest( ( request ) =>
 			request.url().includes( 'wpau_dismiss_from_address_hint' )
 		);
@@ -99,10 +87,10 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 
 		await expect( hint ).toHaveCount( 0 );
 
-		// And it stays gone on a fresh load.
-		await page.goto( SETTINGS_URL );
-		await expect( page.locator( '.wpau-from-address-hint' ) ).toHaveCount(
-			0
-		);
+		// And it stays gone on a fresh load, once the server handled the request.
+		await expect( async () => {
+			await page.goto( SETTINGS_URL );
+			await expect( hint ).toHaveCount( 0, { timeout: 500 } );
+		} ).toPass();
 	} );
 } );

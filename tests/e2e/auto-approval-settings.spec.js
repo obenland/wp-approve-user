@@ -1,0 +1,110 @@
+/**
+ * Editing auto-approval rules on the settings page, and what the first save stores.
+ */
+const { test, expect } = require( '@playwright/test' );
+const { createCli, logIn } = require( './utils' );
+
+const cli = createCli();
+const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
+
+test.describe( 'WP Approve User — auto-approval rule editor', () => {
+	test.beforeEach( async ( { page } ) => {
+		cli.setSettings( null );
+		await logIn( page, 'admin', 'password' );
+		await page.goto( SETTINGS_URL );
+	} );
+
+	test.afterAll( () => cli.setSettings( null ) );
+
+	test( 'the first save keeps emails off that were left unchecked', async ( {
+		page,
+	} ) => {
+		await expect( page.locator( 'body' ) ).toContainText(
+			'Send email when an unapproved registration is deleted.'
+		);
+		await page.locator( '#wpau-send-approve-email' ).uncheck();
+		await page.locator( '#wpau-send-unapprove-email' ).uncheck();
+		await page.locator( '#submit' ).click();
+		await expect(
+			page.locator( '#setting-error-settings_updated' )
+		).toHaveCount( 1 );
+
+		await page.goto( SETTINGS_URL );
+		await expect(
+			page.locator( '#wpau-send-approve-email' )
+		).not.toBeChecked();
+		await expect(
+			page.locator( '#wpau-send-unapprove-email' )
+		).not.toBeChecked();
+	} );
+
+	test( 'rules can be added and removed before saving', async ( {
+		page,
+	} ) => {
+		const rows = page.locator( '.wpau-auto-approve-rule' );
+		const add = page.locator( 'button[name="wpau_auto_approve_add_row"]' );
+		const type = ( row ) => row.locator( '.wpau-auto-approve-rule-type' );
+		const value = ( row ) => row.locator( '.wpau-auto-approve-rule-value' );
+
+		await expect( rows ).toHaveCount( 1 );
+		await value( rows.nth( 0 ) ).fill( 'example.test' );
+
+		await add.click();
+		await expect( value( rows.nth( 1 ) ) ).toBeFocused();
+		await expect( value( rows.nth( 1 ) ) ).toHaveValue( '' );
+		await value( rows.nth( 1 ) ).fill( 'removed.test' );
+
+		await add.click();
+		const domainPlaceholder = await value( rows.nth( 2 ) ).getAttribute(
+			'placeholder'
+		);
+		await type( rows.nth( 2 ) ).selectOption( 'ip_range' );
+		await expect( value( rows.nth( 2 ) ) ).not.toHaveAttribute(
+			'placeholder',
+			domainPlaceholder
+		);
+		await value( rows.nth( 2 ) ).fill( '192.0.2.0/24' );
+
+		await rows.nth( 1 ).locator( '.wpau-remove-auto-approve-rule' ).click();
+		await expect( rows ).toHaveCount( 2 );
+
+		await page.locator( '#submit' ).click();
+		await expect(
+			page.locator( '#setting-error-settings_updated' )
+		).toBeVisible();
+
+		expect(
+			JSON.parse(
+				cli.php(
+					`echo wp_json_encode( get_option( 'wp-approve-user' )['auto_approve_rules'] );`
+				)
+			)
+		).toEqual( [
+			{ type: 'email_domain', value: 'example.test' },
+			{ type: 'ip_range', value: '192.0.2.0/24' },
+		] );
+	} );
+
+	test( 'removing the only rule clears it', async ( { page } ) => {
+		const row = page.locator( '.wpau-auto-approve-rule' );
+		await row.locator( 'input[type="text"]' ).fill( 'example.test' );
+		await row.locator( '.wpau-remove-auto-approve-rule' ).click();
+
+		await expect( row ).toHaveCount( 1 );
+		await expect( row.locator( 'input[type="text"]' ) ).toHaveValue( '' );
+	} );
+
+	test( 'an invalid rule is ignored with a notice', async ( { page } ) => {
+		await page
+			.locator( '.wpau-auto-approve-rule-value' )
+			.fill( 'not a domain' );
+		await page.locator( '#submit' ).click();
+
+		await expect(
+			page.locator( '.notice', { hasText: 'not a domain' } )
+		).toContainText( 'rules were ignored' );
+		await expect(
+			page.locator( '.wpau-auto-approve-rule-value' )
+		).toHaveValue( '' );
+	} );
+} );

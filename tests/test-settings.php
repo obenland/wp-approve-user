@@ -39,6 +39,7 @@ class WPAU_Settings_Test extends WP_UnitTestCase {
 		parent::set_up();
 		wp_set_current_user( self::$admin->ID );
 		delete_option( 'wp-approve-user' );
+		delete_site_option( 'wp-approve-user' );
 	}
 
 	/**
@@ -97,11 +98,9 @@ class WPAU_Settings_Test extends WP_UnitTestCase {
 			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			$menu[70] = array( 'Users', 'list_users', 'users.php' );
 
-			$plugin  = Obenland_Wp_Approve_User::get_instance();
-			$reflect = new ReflectionObject( $plugin );
-			$prop    = $reflect->getProperty( 'pending_count' );
-			$prop->setAccessible( true );
-			$prop->setValue( $plugin, 4 );
+			foreach ( self::factory()->user->create_many( 4 ) as $user_id ) {
+				update_user_meta( $user_id, 'wp-approve-user', 'pending' );
+			}
 
 			( new WPAU_Settings() )->register_menu();
 
@@ -188,7 +187,8 @@ class WPAU_Settings_Test extends WP_UnitTestCase {
 		$html = ob_get_clean();
 
 		$this->assertStringContainsString( 'Approve User Settings', $html );
-		$this->assertStringContainsString( '<form method="post" action="options.php">', $html );
+		$action = is_multisite() ? network_admin_url( 'edit.php?action=wpau_settings' ) : 'options.php';
+		$this->assertStringContainsString( '<form method="post" action="' . $action . '">', $html );
 	}
 
 	/**
@@ -903,6 +903,23 @@ class WPAU_Settings_Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A dismissal that can't be stored shows an error instead of redirecting as if it had worked.
+	 *
+	 * @covers ::maybe_dismiss_from_address_hint
+	 */
+	public function test_maybe_dismiss_shows_an_error_when_not_stored() {
+		// There is no user to store the dismissal for.
+		wp_set_current_user( 0 );
+		$_GET['wpau_dismiss_from_address_hint'] = '1';
+		$_REQUEST['_wpnonce']                   = wp_create_nonce( 'wpau_dismiss_from_address_hint' );
+
+		( new WPAU_Settings() )->maybe_dismiss_from_address_hint();
+		unset( $_GET['wpau_dismiss_from_address_hint'], $_REQUEST['_wpnonce'] );
+
+		$this->assertStringContainsString( 'Could not save your dismissal.', get_echo( 'do_action', array( 'all_admin_notices' ) ) );
+	}
+
+	/**
 	 * The hint hides itself once the companion plugin is active.
 	 *
 	 * The WP test harness short-circuits get_option( 'active_plugins' ) via a
@@ -1006,5 +1023,130 @@ class WPAU_Settings_Test extends WP_UnitTestCase {
 				$_REQUEST['_wpnonce']
 			);
 		}
+	}
+
+	/**
+	 * Options that are turned off stay off the first time the settings are saved,
+	 * when core sanitizes them twice.
+	 *
+	 * @covers ::sanitize
+	 */
+	public function test_first_save_keeps_emails_turned_off() {
+		( new WPAU_Settings() )->register_sections_and_fields();
+
+		update_option( 'wp-approve-user', array( 'wpau-approve-email' => 'Hi' ) );
+
+		$options = get_option( 'wp-approve-user' );
+		$this->assertFalse( $options['wpau-send-approve-email'] );
+		$this->assertFalse( $options['wpau-send-unapprove-email'] );
+	}
+
+	/**
+	 * Saving the network settings stores them for the plugin to use, and returns to the page with a notice.
+	 *
+	 * @covers ::save_network_settings
+	 * @covers ::render_page
+	 * @dataProvider data_save_network_settings
+	 *
+	 * @param string $domain   Email domain to auto-approve.
+	 * @param array  $rules    Expected rules.
+	 * @param string $expected Expected notice.
+	 */
+	public function test_save_network_settings( string $domain, array $rules, string $expected ) {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		global $wp_settings_errors;
+		$wp_settings_errors = array();
+
+		$settings = new WPAU_Settings();
+		$settings->register_hooks();
+		$settings->register_sections_and_fields();
+
+		$_REQUEST['_wpnonce']     = wp_create_nonce( 'wp-approve-user-options' );
+		$_POST['wp-approve-user'] = wp_slash(
+			array(
+				'wpau-approve-email' => "You're in",
+				'auto_approve_rules' => array(
+					array(
+						'type'  => 'email_domain',
+						'value' => $domain,
+					),
+				),
+			)
+		);
+
+		$redirect = static function ( $location ) {
+			throw new WPAU_Redirect_Exception( esc_url_raw( $location ) );
+		};
+		add_filter( 'wp_redirect', $redirect );
+
+		try {
+			do_action( 'network_admin_edit_wpau_settings' );
+			$this->fail( 'Expected redirect.' );
+		} catch ( WPAU_Redirect_Exception $e ) {
+			$this->assertSame( network_admin_url( 'settings.php?page=wp-approve-user&settings-updated=true' ), $e->location );
+		} finally {
+			remove_filter( 'wp_redirect', $redirect );
+			unset( $_REQUEST['_wpnonce'], $_POST['wp-approve-user'] );
+		}
+
+		$options = ( new Obenland_Wp_Approve_User() )->get_options();
+		$this->assertSame( "You're in", $options['wpau-approve-email'] );
+		$this->assertSame( $rules, $options['auto_approve_rules'] );
+
+		$wp_settings_errors       = array();
+		$_GET['settings-updated'] = 'true';
+		$html                     = get_echo( array( $settings, 'render_page' ) );
+		unset( $_GET['settings-updated'] );
+
+		$this->assertSame( 1, substr_count( $html, $expected ) );
+	}
+
+	/**
+	 * Data provider for test_save_network_settings.
+	 *
+	 * @return array[]
+	 */
+	public function data_save_network_settings(): array {
+		return array(
+			'valid rule'   => array(
+				'example.test',
+				array(
+					array(
+						'type'  => 'email_domain',
+						'value' => 'example.test',
+					),
+				),
+				'Settings saved.',
+			),
+			'invalid rule' => array( 'not a domain', array(), 'rules were ignored because they are not valid: not a domain' ),
+		);
+	}
+
+	/**
+	 * Only those who can manage the network can save its settings.
+	 *
+	 * @covers ::save_network_settings
+	 */
+	public function test_save_network_settings_requires_capability() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_REQUEST['_wpnonce'] = wp_create_nonce( 'wp-approve-user-options' );
+
+		try {
+			( new WPAU_Settings() )->save_network_settings();
+			$this->fail( 'Expected wp_die().' );
+		} catch ( WPDieException $e ) {
+			$this->assertSame( 'Sorry, you are not allowed to manage these options.', $e->getMessage() );
+		} finally {
+			unset( $_REQUEST['_wpnonce'] );
+		}
+
+		$this->assertFalse( get_site_option( 'wp-approve-user' ) );
 	}
 }

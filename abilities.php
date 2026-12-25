@@ -162,11 +162,8 @@ function wpau_ability_approve_callback( $input ) {
 		);
 	}
 
-	update_user_meta( $user_id, 'wp-approve-user', 'approved' );
+	Obenland_Wp_Approve_User::mark_approved( $user_id );
 	$status = Obenland_Wp_Approve_User::read_status_raw( $user_id );
-
-	/** This action is documented in class-obenland-wp-approve-user.php */
-	do_action( 'wpau_approve', $user_id );
 
 	return array(
 		'success' => 'approved' === $status,
@@ -208,19 +205,8 @@ function wpau_ability_unapprove_callback( $input ) {
 		);
 	}
 
-	update_user_meta( $user_id, 'wp-approve-user', 'unapproved' );
+	Obenland_Wp_Approve_User::mark_unapproved( $user_id );
 	$status = Obenland_Wp_Approve_User::read_status_raw( $user_id );
-
-	/*
-	 * Mirror the admin UI's unapprove() behaviour — destroy all active sessions for the
-	 * user so that an unapproved user can no longer hit wp-admin with an existing cookie.
-	 */
-	if ( class_exists( 'WP_Session_Tokens' ) ) {
-		WP_Session_Tokens::get_instance( $user_id )->destroy_all();
-	}
-
-	/** This action is documented in class-obenland-wp-approve-user.php */
-	do_action( 'wpau_unapprove', $user_id );
 
 	return array(
 		'success' => 'unapproved' === $status,

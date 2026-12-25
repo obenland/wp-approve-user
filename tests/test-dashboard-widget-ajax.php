@@ -440,41 +440,76 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * On multisite site dashboards, rejects users who aren't a member of the current blog.
+	 * Site admins on multisite can't approve users, same as on the Users screen.
 	 *
 	 * @covers ::ajax_approve
 	 * @covers ::ajax_unapprove
 	 */
-	public function test_ajax_rejects_user_outside_current_blog_scope() {
+	public function test_ajax_rejects_users_who_cannot_edit_the_target() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Multisite only.' );
 		}
 
-		$stranger_id = self::factory()->user->create(
-			array(
-				'role'       => 'subscriber',
-				'user_email' => 'outsider@example.test',
-			)
-		);
-		update_user_meta( $stranger_id, 'wp-approve-user', 'pending' );
-
-		/* Remove from the current blog so is_user_member_of_blog() returns false. */
-		remove_user_from_blog( $stranger_id, get_current_blog_id() );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$user_id = $this->make_pending();
 
 		foreach ( array( 'approve', 'unapprove' ) as $action ) {
 			$this->_last_response = '';
 			$_POST                = array(
 				'action'  => 'wpau_dashboard_' . $action,
-				'user_id' => $stranger_id,
-				'nonce'   => wp_create_nonce( 'wpau-dashboard-' . $action . '-' . $stranger_id ),
+				'user_id' => $user_id,
+				'nonce'   => wp_create_nonce( 'wpau-dashboard-' . $action . '-' . $user_id ),
 			);
 
 			$response = $this->dispatch( 'wpau_dashboard_' . $action );
 
-			$this->assertIsArray( $response );
 			$this->assertFalse( $response['success'] );
-			$this->assertSame( 'out_of_scope', $response['data']['code'] );
+			$this->assertSame( 'cap', $response['data']['code'] );
 		}
+		$this->assertSame( 'pending', Obenland_Wp_Approve_User::read_status_raw( $user_id ) );
+	}
+
+	/**
+	 * The network dashboard covers users of all sites, but only for those who manage the network's users.
+	 *
+	 * @covers ::ajax_approve
+	 * @covers ::ajax_refresh
+	 * @covers ::get_scope_blog_id
+	 */
+	public function test_ajax_network_dashboard_covers_all_sites() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		$first_id  = $this->make_pending( 'first@example.test' );
+		$second_id = $this->make_pending( 'second@example.test' );
+		remove_user_from_blog( $first_id, get_current_blog_id() );
+		remove_user_from_blog( $second_id, get_current_blog_id() );
+
+		$_GET['wpau_network'] = '1';
+		$_POST                = array(
+			'action'  => 'wpau_dashboard_approve',
+			'user_id' => $first_id,
+			'nonce'   => wp_create_nonce( 'wpau-dashboard-approve-' . $first_id ),
+		);
+
+		$response = $this->dispatch( 'wpau_dashboard_approve' );
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( $first_id ) );
+		$this->assertSame( 1, $response['data']['pending_count'] );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->_last_response = '';
+		$_POST                = array(
+			'action' => 'wpau_dashboard_refresh',
+			'nonce'  => wp_create_nonce( 'wpau-dashboard-refresh' ),
+		);
+
+		$response = $this->dispatch( 'wpau_dashboard_refresh' );
+
+		$this->assertSame( 0, $response['data']['pending_count'] );
+		$this->assertSame( '', $response['data']['html'] );
 	}
 
 	/**

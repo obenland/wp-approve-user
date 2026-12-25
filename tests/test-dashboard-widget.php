@@ -129,7 +129,8 @@ class WPAU_Dashboard_Widget_Test extends WP_UnitTestCase {
 		$html = ob_get_clean();
 
 		$this->assertStringContainsString( 'No users awaiting approval.', $html );
-		$this->assertStringContainsString( 'page=wp-approve-user', $html );
+		$settings_url = is_multisite() ? network_admin_url( 'settings.php' ) : admin_url( 'options-general.php' );
+		$this->assertStringContainsString( $settings_url . '?page=wp-approve-user', $html );
 		$this->assertStringNotContainsString( 'wpau-pending-list', $html );
 	}
 
@@ -225,6 +226,31 @@ class WPAU_Dashboard_Widget_Test extends WP_UnitTestCase {
 		} finally {
 			set_current_screen( 'dashboard' );
 		}
+	}
+
+	/**
+	 * Site admins on multisite can neither approve users nor open the network settings, so the widget offers neither.
+	 *
+	 * @covers ::render_widget
+	 * @covers ::render_row
+	 */
+	public function test_render_widget_for_site_admins_on_multisite() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$widget = new WPAU_Dashboard_Widget();
+
+		$empty = get_echo( array( $widget, 'render_widget' ) );
+		$this->assertStringContainsString( 'No users awaiting approval.', $empty );
+		$this->assertStringNotContainsString( 'page=wp-approve-user', $empty );
+
+		$this->seed_pending_users( 1 );
+
+		$list = get_echo( array( $widget, 'render_widget' ) );
+		$this->assertStringContainsString( 'pending-0@example.test', $list );
+		$this->assertStringNotContainsString( 'data-wpau-action', $list );
 	}
 
 	/**

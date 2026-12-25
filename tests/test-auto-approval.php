@@ -40,12 +40,14 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 		parent::set_up();
 		delete_option( 'wp-approve-user' );
 		wp_set_current_user( 0 );
+		add_filter( 'pre_option_users_can_register', '__return_true' );
 	}
 
 	/**
 	 * Cleans up the plugin option after each test.
 	 */
 	public function tear_down() {
+		$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 		delete_option( 'wp-approve-user' );
 		parent::tear_down();
 	}
@@ -534,6 +536,10 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 		$this->assertTrue( Obenland_Wp_Approve_User::ip_in_range( '203.0.113.7', '203.0.113.7' ) );
 		$this->assertFalse( Obenland_Wp_Approve_User::ip_in_range( '203.0.113.8', '203.0.113.7' ) );
 
+		/* Different spellings of the same IPv6 address. */
+		$this->assertTrue( Obenland_Wp_Approve_User::ip_in_range( '2001:db8::1', '2001:0DB8:0:0:0:0:0:1' ) );
+		$this->assertFalse( Obenland_Wp_Approve_User::ip_in_range( '2001:db8::2', '2001:db8::1' ) );
+
 		$this->assertTrue( Obenland_Wp_Approve_User::ip_in_range( '192.168.1.1', '192.168.1.0/24' ) );
 		$this->assertTrue( Obenland_Wp_Approve_User::ip_in_range( '192.168.1.255', '192.168.1.0/24' ) );
 		$this->assertFalse( Obenland_Wp_Approve_User::ip_in_range( '192.168.2.1', '192.168.1.0/24' ) );
@@ -582,12 +588,16 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * An ip_range rule approves the user when their captured IP matches the range.
+	 * An ip_range rule is checked against the IP of the registration request, which isn't stored.
 	 *
 	 * @covers ::auto_approve_user
 	 * @covers ::auto_approve_rule_matches
+	 * @dataProvider data_ip_range_rule
+	 *
+	 * @param string|null $remote_addr IP of the request, or null when there is none.
+	 * @param string      $expected    Resulting approval status.
 	 */
-	public function test_ip_range_rule_approves_matching_user() {
+	public function test_ip_range_rule_checks_the_request_ip( ?string $remote_addr, string $expected ) {
 		$this->store_rules(
 			array(
 				array(
@@ -596,40 +606,81 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 				),
 			)
 		);
+		( new Obenland_Wp_Approve_User() )->plugins_loaded();
+
+		if ( null === $remote_addr ) {
+			unset( $_SERVER['REMOTE_ADDR'] );
+		} else {
+			$_SERVER['REMOTE_ADDR'] = $remote_addr;
+		}
 
 		$user = $this->make_subscriber( 'inside@example.test' );
-		update_user_meta( $user->ID, 'wp-approve-user', 'pending' );
-		update_user_meta( $user->ID, 'wp-approve-user-ip', '192.168.1.42' );
 
-		$instance = new Obenland_Wp_Approve_User();
-		$instance->auto_approve_user( $user->ID );
-
-		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( $user->ID ) );
+		$this->assertSame( $expected, Obenland_Wp_Approve_User::read_status_raw( $user->ID ) );
+		$this->assertSame( '', get_user_meta( $user->ID, 'wp-approve-user-ip', true ) );
 	}
 
 	/**
-	 * An ip_range rule leaves the user pending when no captured IP exists.
+	 * Data provider for test_ip_range_rule_checks_the_request_ip.
 	 *
-	 * @covers ::auto_approve_rule_matches
+	 * @return array[]
 	 */
-	public function test_ip_range_rule_without_captured_ip_does_not_match() {
+	public function data_ip_range_rule(): array {
+		return array(
+			'inside the range'  => array( '192.168.1.42', 'approved' ),
+			'outside the range' => array( '192.168.2.42', 'pending' ),
+			'invalid IP'        => array( 'not-an-ip', 'pending' ),
+			'no IP'             => array( null, 'pending' ),
+		);
+	}
+
+	/**
+	 * Someone who registers and is auto-approved gets one email in their language, and the admin another.
+	 *
+	 * @covers ::auto_approve_user
+	 */
+	public function test_auto_approved_registration_emails_the_user_once() {
 		$this->store_rules(
 			array(
 				array(
-					'type'  => 'ip_range',
-					'value' => '192.168.1.0/24',
+					'type'  => 'email_domain',
+					'value' => 'example.test',
 				),
 			)
 		);
+		( new Obenland_Wp_Approve_User() )->plugins_loaded();
+		reset_phpmailer_instance();
 
-		$user = $this->make_subscriber( 'no-ip@example.test' );
-		update_user_meta( $user->ID, 'wp-approve-user', 'pending' );
+		// The default sender is invalid on localhost and keeps core from sending.
+		$sender = static function () {
+			return 'wordpress@example.test';
+		};
+		add_filter( 'wp_mail_from', $sender );
 
-		$instance = new Obenland_Wp_Approve_User();
-		$instance->auto_approve_user( $user->ID );
+		$locales        = array();
+		$record_locales = static function ( $mail ) use ( &$locales ) {
+			$locales[] = get_locale();
+			return $mail;
+		};
+		add_filter( 'wp_mail', $record_locales );
 
-		$this->assertSame( 'pending', Obenland_Wp_Approve_User::read_status_raw( $user->ID ) );
+		$_COOKIE['wp_lang'] = 'de_DE';
+		$user_id            = register_new_user( 'newhire', 'newhire@example.test' );
+
+		unset( $_COOKIE['wp_lang'] );
+		remove_filter( 'wp_mail', $record_locales );
+		remove_filter( 'wp_mail_from', $sender );
+
+		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( $user_id ) );
+
+		$recipients = array();
+		foreach ( tests_retrieve_phpmailer_instance()->mock_sent as $mail ) {
+			$recipients[] = $mail['to'][0][0];
+		}
+		$this->assertSame( array( 'newhire@example.test', get_option( 'admin_email' ) ), $recipients );
+		$this->assertSame( array( 'de_DE', 'en_US' ), $locales );
 	}
+
 
 	/**
 	 * An email_suffix rule catches any address ending in the normalized suffix.
@@ -672,76 +723,8 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 		$this->assertSame( '', Obenland_Wp_Approve_User::sanitize_email_suffix( '.' ) );
 	}
 
-	/**
-	 * Capture_registration_ip() stores a valid REMOTE_ADDR as user meta.
-	 *
-	 * @covers ::capture_registration_ip
-	 */
-	public function test_capture_registration_ip_stores_valid_ip() {
-		$user     = $this->make_subscriber( 'capture@example.test' );
-		$original = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : null;
 
-		try {
-			$_SERVER['REMOTE_ADDR'] = '203.0.113.7';
-			$instance               = new Obenland_Wp_Approve_User();
-			$instance->capture_registration_ip( $user->ID );
 
-			$this->assertSame( '203.0.113.7', get_user_meta( $user->ID, 'wp-approve-user-ip', true ) );
-		} finally {
-			if ( null === $original ) {
-				unset( $_SERVER['REMOTE_ADDR'] );
-			} else {
-				$_SERVER['REMOTE_ADDR'] = $original;
-			}
-		}
-	}
-
-	/**
-	 * Capture_registration_ip() ignores an invalid or missing REMOTE_ADDR.
-	 *
-	 * @covers ::capture_registration_ip
-	 */
-	public function test_capture_registration_ip_ignores_invalid_ip() {
-		$user     = $this->make_subscriber( 'noip@example.test' );
-		$original = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : null;
-
-		try {
-			$_SERVER['REMOTE_ADDR'] = 'not-an-ip';
-			$instance               = new Obenland_Wp_Approve_User();
-			$instance->capture_registration_ip( $user->ID );
-
-			$this->assertSame( '', get_user_meta( $user->ID, 'wp-approve-user-ip', true ) );
-		} finally {
-			if ( null === $original ) {
-				unset( $_SERVER['REMOTE_ADDR'] );
-			} else {
-				$_SERVER['REMOTE_ADDR'] = $original;
-			}
-		}
-	}
-
-	/**
-	 * Capture_registration_ip() silently no-ops when REMOTE_ADDR is absent (e.g., CLI).
-	 *
-	 * @covers ::capture_registration_ip
-	 */
-	public function test_capture_registration_ip_skips_when_remote_addr_missing() {
-		$user     = $this->make_subscriber( 'cli@example.test' );
-		$original = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : null;
-
-		unset( $_SERVER['REMOTE_ADDR'] );
-
-		try {
-			$instance = new Obenland_Wp_Approve_User();
-			$instance->capture_registration_ip( $user->ID );
-
-			$this->assertSame( '', get_user_meta( $user->ID, 'wp-approve-user-ip', true ) );
-		} finally {
-			if ( null !== $original ) {
-				$_SERVER['REMOTE_ADDR'] = $original;
-			}
-		}
-	}
 
 	/**
 	 * Rule matcher rejects an `email_suffix` rule whose value can't be sanitized.
@@ -789,7 +772,6 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 
 		$user = $this->make_subscriber( 'garbage-ip@example.test' );
 		update_user_meta( $user->ID, 'wp-approve-user', 'pending' );
-		update_user_meta( $user->ID, 'wp-approve-user-ip', '192.168.1.1' );
 
 		try {
 			$instance = new Obenland_Wp_Approve_User();

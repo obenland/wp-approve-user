@@ -3,6 +3,7 @@
  */
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -10,13 +11,6 @@ function wp( args ) {
 	} )
 		.toString()
 		.trim();
-}
-
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
 }
 
 test.describe.serial( 'WP Approve User — views and menu badge', () => {
@@ -50,7 +44,7 @@ test.describe.serial( 'WP Approve User — views and menu badge', () => {
 	} );
 
 	test( 'Users menu shows the pending count badge', async ( { page } ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		// admin_menu() appends a count-N <span class="update-plugins"> bubble to
@@ -70,7 +64,7 @@ test.describe.serial( 'WP Approve User — views and menu badge', () => {
 	test( 'Pending sub-view shows the right count and filters the list', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const pendingLink = page.locator( '.subsubsub li.pending a' );
@@ -101,7 +95,7 @@ test.describe.serial( 'WP Approve User — views and menu badge', () => {
 	test( 'Unapproved sub-view shows the right count and filters the list', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const unapprovedLink = page.locator( '.subsubsub li.unapproved a' );

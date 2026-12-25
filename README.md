@@ -54,6 +54,9 @@ Currently available in:
 **wpau_message_placeholders** (*array*)
 > Filters the placeholders in approve/unapprove emails.
 
+**wpau_auto_approve_rules** (*array*)
+> Filters the auto-approval rules checked for a new registration. Each rule has a `type` (`email_domain`, `email_suffix`, or `ip_range`) and a `value`. The second parameter is the User-ID.
+
 
 ## Installation
 

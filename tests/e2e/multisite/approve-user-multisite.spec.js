@@ -1,5 +1,6 @@
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( '../utils' );
 
 function wp( args ) {
 	return execSync(
@@ -23,13 +24,6 @@ function tryWp( args ) {
 // Multisite usernames must be lowercase alphanumeric only — no hyphens.
 function makeUsername( suffix ) {
 	return `wpaums${ suffix }${ Date.now() }`;
-}
-
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
 }
 
 async function logout( page ) {
@@ -79,7 +73,7 @@ test.describe.serial( 'WP Approve User multisite — super admin bypass', () => 
 	test( 'super admin marked unapproved can still log in', async ( {
 		page,
 	} ) => {
-		await loginAs( page, username, password );
+		await logIn( page, username, password );
 		await expect( page ).toHaveURL( /\/wp-admin\// );
 		await expect( page.locator( '#login_error' ) ).toHaveCount( 0 );
 		await logout( page );
@@ -112,7 +106,7 @@ test.describe
 	test( 'pending sub-view renders in network users list with both pending users', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/network/users.php' );
 
 		const pendingLink = page.locator( '.subsubsub li.pending a' );
@@ -131,7 +125,7 @@ test.describe
 	test( 'admin approves pending user via row action on network users list', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/network/users.php?role=wpau_pending' );
 
 		const userRow = page.locator( '#the-list tr', { hasText: rowUser } );
@@ -153,7 +147,7 @@ test.describe
 	test( 'bulk approve from network users list approves remaining pending user', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/network/users.php?role=wpau_pending' );
 
 		const userRow = page.locator( '#the-list tr', { hasText: bulkUser } );
@@ -204,7 +198,7 @@ test.describe.serial( 'WP Approve User multisite — per-site row action', () =>
 	test( 'approve from per-site users screen round-trips id and updates meta', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto(
 			`/wp-admin/network/site-users.php?id=${ subId }&role=wpau_pending`
 		);
@@ -239,7 +233,7 @@ test.describe( 'WP Approve User multisite — settings page lives under network 
 	test( 'settings page is reachable under network admin settings', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 
 		// Should NOT exist on the per-site Settings menu. Hitting the per-site
 		// URL either redirects or shows an error — what matters is that the
@@ -312,7 +306,7 @@ test.describe
 	test( 'approval email contains the substituted site name', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/network/users.php?role=wpau_pending' );
 
 		const userRow = page.locator( '#the-list tr', {

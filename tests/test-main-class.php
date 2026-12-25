@@ -80,6 +80,7 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 		$this->mail_filter_count = 0;
 		$this->captured_events   = array();
 		$this->deny_edit_target  = 0;
+		add_filter( 'wp_mail_from', array( $this, 'filter_wp_mail_from' ) );
 		update_user_meta( self::$subscriber->ID, 'wp-approve-user', 'pending' );
 		delete_user_meta( self::$subscriber->ID, 'wp-approve-user-mail-sent' );
 		delete_user_meta( self::$subscriber->ID, 'wp-approve-user-new-registration' );
@@ -151,6 +152,15 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	public function filter_wp_mail_count( $args ) {
 		++$this->mail_filter_count;
 		return $args;
+	}
+
+	/**
+	 * Replaces the default sender, which is invalid on localhost and keeps core from sending.
+	 *
+	 * @return string
+	 */
+	public function filter_wp_mail_from(): string {
+		return 'wordpress@example.test';
 	}
 
 	/**
@@ -259,13 +269,12 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The constructor hydrates options and, on admin, the pending/unapproved counts.
+	 * The constructor hydrates options.
 	 *
 	 * @covers ::__construct
 	 * @covers ::get_options
-	 * @covers ::get_pending_count_cached
 	 */
-	public function test_constructor_hydrates_options_and_counts() {
+	public function test_constructor_hydrates_options() {
 		update_option(
 			'wp-approve-user',
 			array(
@@ -287,42 +296,41 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 			$options = $instance->get_options();
 			$this->assertTrue( $options['wpau-send-approve-email'] );
 			$this->assertSame( 'Hi USERNAME', $options['wpau-approve-email'] );
-			$this->assertIsInt( $instance->get_pending_count_cached() );
 		} finally {
 			Obenland_Wp_Approve_User::$instance = $previous;
 			delete_option( 'wp-approve-user' );
 		}
 	}
 
-
 	/**
-	 * Sets a protected property on the given instance via Reflection.
+	 * Creates subscribers with the given approval status.
 	 *
-	 * `setAccessible( true )` is required on PHP 7.4 (the lowest version
-	 * in this plugin's CI matrix) — PHP 8.1 made it a no-op default, but
-	 * the call still has to be there for the older runtime.
-	 *
-	 * @param object $instance Object to mutate.
-	 * @param string $name     Property name.
-	 * @param mixed  $value    New value.
+	 * @param string $status Approval status.
+	 * @param int    $count  Number of users.
+	 * @return int[] User IDs.
 	 */
-	protected function set_protected( $instance, $name, $value ) {
-		$prop = ( new ReflectionObject( $instance ) )->getProperty( $name );
-		$prop->setAccessible( true );
-		$prop->setValue( $instance, $value );
+	protected function make_users( string $status, int $count ): array {
+		$user_ids = self::factory()->user->create_many( $count, array( 'role' => 'subscriber' ) );
+		foreach ( $user_ids as $user_id ) {
+			update_user_meta( $user_id, 'wp-approve-user', $status );
+		}
+		return $user_ids;
 	}
 
 	/**
 	 * Adds Pending and Unapproved sub-views with the current class on the active role.
 	 *
 	 * @covers ::views_users
+	 * @covers ::count_users_by_status
+	 * @covers ::get_screen_blog_id
 	 * @covers ::get_role
 	 */
 	public function test_views_users_adds_links_when_counts_present() {
 		$instance = new Obenland_Wp_Approve_User();
 
-		$this->set_protected( $instance, 'pending_count', 3 );
-		$this->set_protected( $instance, 'unapproved_count', 2 );
+		// The shared subscriber is the third pending user.
+		$this->make_users( 'pending', 2 );
+		$this->make_users( 'unapproved', 2 );
 
 		$_REQUEST['role'] = 'wpau_pending';
 		$views            = $instance->views_users( array( 'all' => 'All' ) );
@@ -338,9 +346,11 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Site-users-network views point at site-users.php and round-trip the id query arg.
+	 * Site-users-network views point at site-users.php and only count that site's users.
 	 *
 	 * @covers ::views_users
+	 * @covers ::count_users_by_status
+	 * @covers ::get_screen_blog_id
 	 */
 	public function test_views_users_site_users_network_screen_uses_site_users_url() {
 		if ( ! is_multisite() ) {
@@ -348,14 +358,18 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 		}
 
 		set_current_screen( 'site-users-network' );
-		$_REQUEST['id'] = 5;
+		$blog_id        = self::factory()->blog->create();
+		$_REQUEST['id'] = $blog_id;
+
+		// The shared subscriber is pending too, but not a member of the new site.
+		list( $member_id ) = $this->make_users( 'pending', 1 );
+		add_user_to_blog( $blog_id, $member_id, 'subscriber' );
 
 		$instance = new Obenland_Wp_Approve_User();
-		$this->set_protected( $instance, 'pending_count', 1 );
-
-		$views = $instance->views_users( array() );
+		$views    = $instance->views_users( array() );
 		$this->assertStringContainsString( 'site-users.php', $views['pending'] );
-		$this->assertStringContainsString( 'id=5', $views['pending'] );
+		$this->assertStringContainsString( 'id=' . $blog_id, $views['pending'] );
+		$this->assertStringContainsString( '(1)', $views['pending'] );
 	}
 
 	/**
@@ -365,44 +379,48 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	 */
 	public function test_views_users_no_counts_returns_unchanged() {
 		$instance = new Obenland_Wp_Approve_User();
-		$this->set_protected( $instance, 'pending_count', 0 );
-		$this->set_protected( $instance, 'unapproved_count', 0 );
+		update_user_meta( self::$subscriber->ID, 'wp-approve-user', 'approved' );
 		$views = $instance->views_users( array( 'all' => 'All' ) );
 		$this->assertSame( array( 'all' => 'All' ), $views );
 	}
 
 	/**
-	 * Rewrites wpau_pending role queries to a wp-approve-user meta lookup.
+	 * The Pending and Unapproved views list the matching users, even when other code queried users before.
 	 *
-	 * @covers ::pre_user_query
+	 * @covers ::users_list_table_query_args
+	 * @dataProvider data_users_list_views
+	 *
+	 * @param string $role   Role in the request.
+	 * @param string $status Approval status of the users expected in the list.
 	 */
-	public function test_pre_user_query_pending() {
-		$instance = new Obenland_Wp_Approve_User();
-		$instance->plugins_loaded();
+	public function test_users_list_is_limited_to_the_requested_status( string $role, string $status ) {
+		$user_ids = array(
+			'pending'    => $this->make_users( 'pending', 1 ),
+			'unapproved' => $this->make_users( 'unapproved', 1 ),
+		);
 
-		$_REQUEST['role']  = 'wpau_pending';
-		$query             = new WP_User_Query();
-		$query->query_vars = array( 'role' => '' );
-		$instance->pre_user_query( $query );
+		$user_ids['pending'][] = self::$subscriber->ID;
 
-		$this->assertSame( 'wp-approve-user', $query->query_vars['meta_key'] );
-		$this->assertSame( 'pending', $query->query_vars['meta_value'] );
+		$_REQUEST['role'] = $role;
+		$this->make_instance();
+		get_users( array( 'number' => 1 ) );
+
+		$list_table = _get_list_table( 'WP_Users_List_Table', array( 'screen' => 'users' ) );
+		$list_table->prepare_items();
+
+		$this->assertEqualSets( $user_ids[ $status ], wp_list_pluck( $list_table->items, 'ID' ) );
 	}
 
 	/**
-	 * Rewrites wpau_unapproved role queries to a wp-approve-user meta lookup.
+	 * Data provider for test_users_list_is_limited_to_the_requested_status.
 	 *
-	 * @covers ::pre_user_query
+	 * @return array[]
 	 */
-	public function test_pre_user_query_unapproved() {
-		$instance = new Obenland_Wp_Approve_User();
-		$instance->plugins_loaded();
-
-		$query             = new WP_User_Query();
-		$query->query_vars = array( 'role' => 'wpau_unapproved' );
-		$instance->pre_user_query( $query );
-
-		$this->assertSame( 'unapproved', $query->query_vars['meta_value'] );
+	public function data_users_list_views(): array {
+		return array(
+			'pending'    => array( 'wpau_pending', 'pending' ),
+			'unapproved' => array( 'wpau_unapproved', 'unapproved' ),
+		);
 	}
 
 	/**
@@ -703,7 +721,7 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Enqueues the plugin JS on the Users admin screen.
+	 * Enqueues the plugin JS on the Users admin screen, versioned so browsers pick up updates.
 	 *
 	 * @covers ::admin_print_scripts_users_php
 	 */
@@ -711,8 +729,10 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 		$instance = new Obenland_Wp_Approve_User();
 		$instance->admin_print_scripts_users_php();
 		$this->assertTrue( wp_script_is( 'wp-approve-user', 'enqueued' ) );
-	}
 
+		$plugin = get_plugin_data( dirname( __DIR__ ) . '/wp-approve-user.php', false, false );
+		$this->assertSame( $plugin['Version'], wp_scripts()->registered['wp-approve-user']->ver );
+	}
 
 	/**
 	 * Rewrites the post-registration login message to explain that approval is pending.
@@ -753,10 +773,6 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 		$this->assertContains( 'wpau_confirmation_error', $codes );
 	}
 
-
-
-
-
 	/**
 	 * Approving a new registration dispatches the approval email with placeholders replaced and records the mail-sent meta.
 	 *
@@ -766,10 +782,9 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	public function test_wpau_approve_sends_email_when_enabled() {
 		$user_id = self::factory()->user->create(
 			array(
-				'role'          => 'subscriber',
-				'user_login'    => 'alice',
-				'user_nicename' => 'alice',
-				'user_email'    => 'alice@example.test',
+				'role'       => 'subscriber',
+				'user_login' => 'alice.smith',
+				'user_email' => 'alice@example.test',
 			)
 		);
 		update_user_meta( $user_id, 'wp-approve-user', 'pending' );
@@ -793,9 +808,49 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 		$instance->wpau_approve( $user_id );
 
 		$this->assertNotEmpty( $this->captured_mail );
-		$this->assertStringContainsString( 'Hello alice', $this->captured_mail['message'] );
+		$this->assertStringContainsString( 'Hello alice.smith from', $this->captured_mail['message'] );
 		$this->assertEmpty( get_user_meta( $user_id, 'wp-approve-user-new-registration', true ) );
 		$this->assertNotEmpty( get_user_meta( $user_id, 'wp-approve-user-mail-sent', true ) );
+	}
+
+	/**
+	 * Approving a registration never emails two password links, since only the latest one works.
+	 *
+	 * @covers ::wpau_approve
+	 * @dataProvider data_approval_emails
+	 *
+	 * @param bool     $send_email Whether the approval email is turned on.
+	 * @param string   $message    Approval email.
+	 * @param string[] $expected   Subjects of the emails the user gets.
+	 */
+	public function test_approval_emails( bool $send_email, string $message, array $expected ) {
+		update_user_meta( self::$subscriber->ID, 'wp-approve-user-new-registration', true );
+		update_option( 'blogname', 'Test' );
+		update_option(
+			'wp-approve-user',
+			array(
+				'wpau-send-approve-email' => $send_email,
+				'wpau-approve-email'      => $message,
+			)
+		);
+		reset_phpmailer_instance();
+
+		( new Obenland_Wp_Approve_User() )->wpau_approve( self::$subscriber->ID );
+
+		$this->assertSame( $expected, wp_list_pluck( tests_retrieve_phpmailer_instance()->mock_sent, 'subject' ) );
+	}
+
+	/**
+	 * Data provider for test_approval_emails.
+	 *
+	 * @return array[]
+	 */
+	public function data_approval_emails(): array {
+		return array(
+			'approval email with a password link'    => array( true, 'Go to RESETLINK', array( '[Test] Registration approved' ) ),
+			'approval email without a password link' => array( true, 'Hi', array( '[Test] Login Details', '[Test] Registration approved' ) ),
+			'approval email turned off'              => array( false, 'Go to RESETLINK', array( '[Test] Login Details' ) ),
+		);
 	}
 
 	/**
@@ -862,6 +917,37 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 
 		$this->assertNotEmpty( $this->captured_mail );
 		$this->assertStringContainsString( 'Sorry alice', $this->captured_mail['message'] );
+	}
+
+	/**
+	 * Core's delete functions for single sites and networks both trigger the unapproval email.
+	 *
+	 * @covers ::plugins_loaded
+	 * @covers ::delete_user
+	 */
+	public function test_deleting_a_user_sends_the_unapproval_email_once() {
+		$user_id = self::factory()->user->create( array( 'user_email' => 'rejected@example.test' ) );
+		update_user_meta( $user_id, 'wp-approve-user', 'unapproved' );
+		update_user_meta( $user_id, 'wp-approve-user-new-registration', true );
+		update_option(
+			'wp-approve-user',
+			array(
+				'wpau-send-unapprove-email' => true,
+				'wpau-unapprove-email'      => 'Sorry',
+			)
+		);
+		$this->make_instance();
+		reset_phpmailer_instance();
+
+		if ( is_multisite() ) {
+			wpmu_delete_user( $user_id );
+		} else {
+			wp_delete_user( $user_id );
+		}
+
+		$sent = tests_retrieve_phpmailer_instance()->mock_sent;
+		$this->assertCount( 1, $sent );
+		$this->assertSame( 'rejected@example.test', $sent[0]['to'][0][0] );
 	}
 
 	/**
@@ -1084,6 +1170,38 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 			$this->fail( 'Expected redirect.' );
 		} catch ( WPAU_Redirect_Exception $e ) {
 			$this->assertStringContainsString( 'update=wpau-approved', $e->location );
+			// That was the last pending user, so there is no Pending view to return to.
+			$this->assertStringNotContainsString( 'role=', $e->location );
+		}
+
+		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( self::$subscriber->ID ) );
+	}
+
+	/**
+	 * Approving works when the site admin email doesn't belong to a user.
+	 *
+	 * @covers ::check_user
+	 * @covers ::has_remaining_users
+	 */
+	public function test_approve_without_a_user_for_the_admin_email() {
+		$admin_email = static function () {
+			return 'nobody@example.test';
+		};
+		add_filter( 'pre_option_admin_email', $admin_email );
+
+		$instance             = $this->make_instance();
+		$_REQUEST['user']     = self::$subscriber->ID;
+		$_REQUEST['_wpnonce'] = wp_create_nonce( 'wpau-approve-users' );
+
+		$this->capture_redirect();
+
+		try {
+			$instance->admin_action_wpau_approve();
+			$this->fail( 'Expected redirect.' );
+		} catch ( WPAU_Redirect_Exception $e ) {
+			$this->assertStringContainsString( 'update=wpau-approved', $e->location );
+		} finally {
+			remove_filter( 'pre_option_admin_email', $admin_email );
 		}
 
 		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( self::$subscriber->ID ) );
@@ -1232,7 +1350,7 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Approve keeps the role=wpau_pending query arg when more pending users remain than were just approved.
+	 * Approve keeps the role=wpau_pending query arg while pending users remain.
 	 *
 	 * @covers ::approve
 	 * @covers ::has_remaining_users
@@ -1240,7 +1358,7 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	public function test_approve_sets_role_when_has_remaining_pending() {
 		$instance = $this->make_instance();
 
-		$this->set_protected( $instance, 'pending_count', 5 );
+		$this->make_users( 'pending', 1 );
 
 		$_REQUEST['user']     = self::$subscriber->ID;
 		$_REQUEST['role']     = 'wpau_pending';
@@ -1257,7 +1375,7 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Unapprove keeps the role=wpau_unapproved query arg when more unapproved users remain than were just processed.
+	 * Unapprove keeps the role=wpau_unapproved query arg, since the list has at least the user it just added.
 	 *
 	 * @covers ::unapprove
 	 * @covers ::has_remaining_users
@@ -1266,8 +1384,6 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 		$instance = $this->make_instance();
 
 		update_user_meta( self::$subscriber->ID, 'wp-approve-user', 'approved' );
-
-		$this->set_protected( $instance, 'unapproved_count', 5 );
 
 		$_REQUEST['user']     = self::$subscriber->ID;
 		$_REQUEST['role']     = 'wpau_unapproved';
@@ -1363,100 +1479,15 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Documents the current contract: pre_user_query() only inspects the
-	 * scalar `role` query var (and `$_REQUEST['role']` when `role` is empty).
-	 * A `role__in` array containing `wpau_pending` is NOT rewritten to the
-	 * meta-based lookup — callers must use `role` to get the pseudo-role
-	 * behavior.
+	 * Other roles are left untouched.
 	 *
-	 * This test locks in that contract so a future change (either direction)
-	 * is an explicit decision, not an accident.
-	 *
-	 * @covers ::pre_user_query
+	 * @covers ::users_list_table_query_args
 	 */
-	public function test_pre_user_query_role_in_is_not_rewritten() {
-		$instance = $this->make_instance();
+	public function test_users_list_table_query_args_ignores_other_roles() {
+		$_REQUEST['role'] = 'administrator';
+		$args             = array( 'role' => 'administrator' );
 
-		$query             = new WP_User_Query();
-		$query->query_vars = array(
-			'role'     => '',
-			'role__in' => array( 'wpau_pending' ),
-		);
-		$instance->pre_user_query( $query );
-
-		$this->assertArrayNotHasKey( 'meta_value', $query->query_vars );
-		$this->assertSame( array( 'wpau_pending' ), $query->query_vars['role__in'] );
-	}
-
-	/**
-	 * Roles outside wpau_pending and wpau_unapproved are left untouched by pre_user_query.
-	 *
-	 * @covers ::pre_user_query
-	 */
-	public function test_pre_user_query_other_role_unchanged() {
-		$instance = $this->make_instance();
-
-		$query             = new WP_User_Query();
-		$query->query_vars = array( 'role' => 'administrator' );
-		$instance->pre_user_query( $query );
-
-		$this->assertSame( 'administrator', $query->query_vars['role'] );
-		$this->assertArrayNotHasKey( 'meta_value', $query->query_vars );
-	}
-
-	/**
-	 * Self-unhooks after rewriting a pseudo-role query so a nested query fired
-	 * inside the meta lookup does not recurse back through the same rewrite
-	 * and call prepare_query() again.
-	 *
-	 * @covers ::pre_user_query
-	 */
-	public function test_pre_user_query_self_unhooks_after_pending_rewrite() {
-		$instance = $this->make_instance();
-
-		$this->assertNotFalse(
-			has_filter( 'pre_user_query', array( $instance, 'pre_user_query' ) ),
-			'Setup precondition: filter must be registered before the rewrite.'
-		);
-
-		$_REQUEST['role']  = 'wpau_pending';
-		$query             = new WP_User_Query();
-		$query->query_vars = array( 'role' => '' );
-		$instance->pre_user_query( $query );
-
-		$this->assertFalse(
-			has_filter( 'pre_user_query', array( $instance, 'pre_user_query' ) ),
-			'pre_user_query must unhook itself after rewriting the wpau_pending query.'
-		);
-
-		/*
-		 * A follow-up, non-pseudo-role query must therefore pass through
-		 * untouched — no second rewrite, no meta_key/meta_value injection.
-		 */
-		$second             = new WP_User_Query();
-		$second->query_vars = array( 'role' => 'administrator' );
-		$instance->pre_user_query( $second );
-
-		$this->assertSame( 'administrator', $second->query_vars['role'] );
-		$this->assertArrayNotHasKey( 'meta_value', $second->query_vars );
-	}
-
-	/**
-	 * Same self-unhook contract for the wpau_unapproved branch.
-	 *
-	 * @covers ::pre_user_query
-	 */
-	public function test_pre_user_query_self_unhooks_after_unapproved_rewrite() {
-		$instance = $this->make_instance();
-
-		$query             = new WP_User_Query();
-		$query->query_vars = array( 'role' => 'wpau_unapproved' );
-		$instance->pre_user_query( $query );
-
-		$this->assertFalse(
-			has_filter( 'pre_user_query', array( $instance, 'pre_user_query' ) ),
-			'pre_user_query must unhook itself after rewriting the wpau_unapproved query.'
-		);
+		$this->assertSame( $args, $this->make_instance()->users_list_table_query_args( $args ) );
 	}
 
 	/**
@@ -1555,7 +1586,6 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'action=rp', $result );
 		$this->assertStringNotContainsString( 'RESETLINK', $result );
 	}
-
 
 	/**
 	 * Deprecated update_option_users_can_register() emits a _deprecated_function notice.

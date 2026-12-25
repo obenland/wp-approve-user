@@ -16,8 +16,7 @@ class WPAU_Plugin_Gate_Test extends WP_UnitTestCase {
 	 *
 	 * If this function or its hook disappears, sites that flip
 	 * `users_can_register` from off to on will no longer retroactively
-	 * approve their existing users, and every one of those users will
-	 * be locked out at login.
+	 * approve users without a status.
 	 */
 	public function test_noop_path_defines_allowlist_callback() {
 		$this->assertTrue(

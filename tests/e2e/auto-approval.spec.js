@@ -11,6 +11,7 @@
  */
 const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
+const { logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -37,13 +38,6 @@ function getWpauOption() {
 	}
 }
 
-async function loginAs( page, username, password ) {
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( username );
-	await page.locator( '#user_pass' ).fill( password );
-	await page.locator( '#wp-submit' ).click();
-}
-
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
 
 test.describe.serial( 'WP Approve User — auto-approval rules', () => {
@@ -68,7 +62,7 @@ test.describe.serial( 'WP Approve User — auto-approval rules', () => {
 	test( 'admin adds an email_domain rule via the settings page', async ( {
 		page,
 	} ) => {
-		await loginAs( page, 'admin', 'password' );
+		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 
 		await expect(

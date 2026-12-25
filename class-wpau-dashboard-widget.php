@@ -111,7 +111,7 @@ class WPAU_Dashboard_Widget {
 			'wpau-dashboard-widget',
 			'wp_approve_user_dashboard',
 			array(
-				'ajaxurl'         => admin_url( 'admin-ajax.php' ),
+				'ajaxurl'         => is_network_admin() ? admin_url( 'admin-ajax.php?wpau_network=1' ) : admin_url( 'admin-ajax.php' ),
 				'refreshNonce'    => wp_create_nonce( 'wpau-dashboard-refresh' ),
 				'errorGeneric'    => __( 'Something went wrong. Please try again.', 'wp-approve-user' ),
 				'errorPermission' => __( 'You no longer have permission to do that.', 'wp-approve-user' ),
@@ -131,20 +131,22 @@ class WPAU_Dashboard_Widget {
 		$pending_count = $this->get_pending_count();
 
 		if ( is_network_admin() ) {
-			$pending_url  = network_admin_url( 'users.php?role=wpau_pending' );
-			$settings_url = network_admin_url( 'settings.php?page=wp-approve-user' );
+			$pending_url = network_admin_url( 'users.php?role=wpau_pending' );
 		} else {
-			$pending_url  = admin_url( 'users.php?role=wpau_pending' );
-			$settings_url = admin_url( 'options-general.php?page=wp-approve-user' );
+			$pending_url = admin_url( 'users.php?role=wpau_pending' );
 		}
 
 		if ( $pending_count <= 0 ) {
 			printf( '<p>%s</p>', esc_html__( 'No users awaiting approval.', 'wp-approve-user' ) );
-			printf(
-				'<p><a href="%1$s">%2$s</a></p>',
-				esc_url( $settings_url ),
-				esc_html__( 'Approve User settings', 'wp-approve-user' )
-			);
+
+			// On multisite, the settings only exist in the network admin.
+			if ( ! is_multisite() || current_user_can( 'manage_network_options' ) ) {
+				printf(
+					'<p><a href="%1$s">%2$s</a></p>',
+					esc_url( is_multisite() ? network_admin_url( 'settings.php?page=wp-approve-user' ) : admin_url( 'options-general.php?page=wp-approve-user' ) ),
+					esc_html__( 'Approve User settings', 'wp-approve-user' )
+				);
+			}
 			return;
 		}
 
@@ -181,11 +183,8 @@ class WPAU_Dashboard_Widget {
 			'number'     => (int) $limit,
 			'orderby'    => 'registered',
 			'order'      => 'DESC',
+			'blog_id'    => $this->get_scope_blog_id(),
 		);
-
-		if ( is_multisite() ) {
-			$args['blog_id'] = is_network_admin() ? 0 : get_current_blog_id();
-		}
 
 		$query = new WP_User_Query( $args );
 		return $query->get_results();
@@ -203,20 +202,25 @@ class WPAU_Dashboard_Widget {
 	 *             or the entire network (network dashboard).
 	 */
 	public function get_pending_count() {
-		$args = array(
-			'fields'      => 'ID',
-			'number'      => 1,
-			'count_total' => true,
-			'meta_key'    => 'wp-approve-user', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value'  => 'pending', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		);
+		return Obenland_Wp_Approve_User::count_users_by_status( 'pending', $this->get_scope_blog_id() );
+	}
 
-		if ( is_multisite() ) {
-			$args['blog_id'] = is_network_admin() ? 0 : get_current_blog_id();
-		}
+	/**
+	 * Returns the site the widget covers.
+	 *
+	 * AJAX requests never count as network admin, so the network dashboard
+	 * identifies itself through the `wpau_network` query arg.
+	 *
+	 * @since 15
+	 * @access protected
+	 *
+	 * @return int Site ID, or 0 for the entire network.
+	 */
+	protected function get_scope_blog_id() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The AJAX handlers verify their nonce.
+		$is_network_request = isset( $_GET['wpau_network'] ) && current_user_can( 'manage_network_users' );
 
-		$query = new WP_User_Query( $args );
-		return (int) $query->get_total();
+		return is_network_admin() || $is_network_request ? 0 : get_current_blog_id();
 	}
 
 	/**
@@ -259,6 +263,11 @@ class WPAU_Dashboard_Widget {
 		$html .= sprintf( '<span class="wpau-pending-email">%s</span>', esc_html( $user->user_email ) );
 		$html .= sprintf( '<span class="wpau-pending-time">%s</span>', esc_html( $time_label ) );
 		$html .= '</div>';
+
+		if ( ! current_user_can( 'edit_user', $user->ID ) ) {
+			return $html . '</li>';
+		}
+
 		$html .= sprintf(
 			'<div class="wpau-pending-actions" role="group" aria-label="%s">',
 			esc_attr(
@@ -286,12 +295,12 @@ class WPAU_Dashboard_Widget {
 	/**
 	 * AJAX handler: approves a pending user.
 	 *
-	 * Validates a user-scoped nonce and the promote_users capability, confirms
-	 * the target user exists, is in scope for the current blog, and is still
-	 * `pending`, then delegates to the main class's mark_approved() helper so
-	 * row actions, auto-approval, and this widget converge on the same side-
-	 * effects. Emits the refreshed pending count + server-rendered footer
-	 * label so the client never re-applies translations.
+	 * Validates a user-scoped nonce, confirms the target user exists, may be
+	 * edited by the current user, and is still `pending`, then delegates to the
+	 * main class's mark_approved() helper so row actions, auto-approval, and
+	 * this widget converge on the same side-effects. Emits the refreshed pending
+	 * count + server-rendered footer label so the client never re-applies
+	 * translations.
 	 *
 	 * @since 13
 	 */
@@ -309,13 +318,9 @@ class WPAU_Dashboard_Widget {
 			wp_send_json_error( array( 'code' => 'unknown_user' ), 404 );
 		}
 
-		/*
-		 * On site dashboards, reject requests targeting users that don't
-		 * belong to the current blog. The widget never renders out-of-scope
-		 * users, but admin-ajax is callable directly, so gate here.
-		 */
-		if ( is_multisite() && ! is_network_admin() && ! is_user_member_of_blog( $user_id, get_current_blog_id() ) ) {
-			wp_send_json_error( array( 'code' => 'out_of_scope' ), 404 );
+		// Same check as the Users screen, where only super admins can approve users on multisite.
+		if ( ! current_user_can( 'edit_user', $user_id ) ) {
+			wp_send_json_error( array( 'code' => 'cap' ), 403 );
 		}
 
 		$stale = 'pending' !== Obenland_Wp_Approve_User::read_status_raw( $user_id );
@@ -349,8 +354,8 @@ class WPAU_Dashboard_Widget {
 			wp_send_json_error( array( 'code' => 'unknown_user' ), 404 );
 		}
 
-		if ( is_multisite() && ! is_network_admin() && ! is_user_member_of_blog( $user_id, get_current_blog_id() ) ) {
-			wp_send_json_error( array( 'code' => 'out_of_scope' ), 404 );
+		if ( ! current_user_can( 'edit_user', $user_id ) ) {
+			wp_send_json_error( array( 'code' => 'cap' ), 403 );
 		}
 
 		$stale = 'pending' !== Obenland_Wp_Approve_User::read_status_raw( $user_id );
@@ -421,11 +426,8 @@ class WPAU_Dashboard_Widget {
 			'offset'     => (int) $offset,
 			'orderby'    => 'registered',
 			'order'      => 'DESC',
+			'blog_id'    => $this->get_scope_blog_id(),
 		);
-
-		if ( is_multisite() ) {
-			$args['blog_id'] = is_network_admin() ? 0 : get_current_blog_id();
-		}
 
 		$query = new WP_User_Query( $args );
 		return $query->get_results();

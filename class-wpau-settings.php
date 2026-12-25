@@ -36,6 +36,7 @@ class WPAU_Settings {
 	public function register_hooks() {
 		if ( is_multisite() ) {
 			add_action( 'network_admin_menu', array( $this, 'register_menu' ) );
+			add_action( 'network_admin_edit_wpau_settings', array( $this, 'save_network_settings' ) );
 		} else {
 			add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		}
@@ -50,8 +51,6 @@ class WPAU_Settings {
 	 * @since 13
 	 */
 	public function register_menu() {
-		$plugin = Obenland_Wp_Approve_User::get_instance();
-
 		if ( current_user_can( 'list_users' ) ) {
 			global $menu;
 
@@ -60,7 +59,7 @@ class WPAU_Settings {
 					// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 					$menu[ $key ][0] .= sprintf(
 						' <span class="update-plugins count-%1$s"><span class="plugin-count">%1$s</span></span>',
-						(int) $plugin->get_pending_count_cached()
+						Obenland_Wp_Approve_User::count_users_by_status( 'pending', 0 )
 					);
 
 					break;
@@ -130,7 +129,7 @@ class WPAU_Settings {
 			self::SLUG,
 			array(
 				'name'        => 'wpau-send-unapprove-email',
-				'description' => __( 'Send email on unapproval.', 'wp-approve-user' ),
+				'description' => __( 'Send email when an unapproved registration is deleted.', 'wp-approve-user' ),
 			)
 		);
 
@@ -210,14 +209,21 @@ class WPAU_Settings {
 	 */
 	public function render_page() {
 		$plugin = Obenland_Wp_Approve_User::get_instance();
+		$action = is_multisite() ? network_admin_url( 'edit.php?action=wpau_settings' ) : 'options.php';
 		?>
 		<div class="wrap">
 			<h2><?php esc_html_e( 'Approve User Settings', 'wp-approve-user' ); ?></h2>
+			<?php
+			// Core only prints these on the site-level settings screens.
+			if ( is_multisite() ) {
+				settings_errors();
+			}
+			?>
 
 			<div id="poststuff">
 				<div id="post-body" class="obenland-wp columns-2">
 					<div id="post-body-content">
-						<form method="post" action="options.php">
+						<form method="post" action="<?php echo esc_url( $action ); ?>">
 							<?php
 							settings_fields( self::SLUG );
 							do_settings_sections( self::SLUG );
@@ -240,6 +246,32 @@ class WPAU_Settings {
 	}
 
 	/**
+	 * Saves the settings form in the network admin, which has no options.php.
+	 *
+	 * @since 15
+	 */
+	public function save_network_settings() {
+		check_admin_referer( self::SLUG . '-options' );
+
+		if ( ! current_user_can( 'manage_network_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to manage these options.', 'wp-approve-user' ), 403 );
+		}
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The callback from register_setting() sanitizes it.
+		update_site_option( self::SLUG, isset( $_POST[ self::SLUG ] ) ? wp_unslash( $_POST[ self::SLUG ] ) : array() );
+
+		if ( ! get_settings_errors() ) {
+			add_settings_error( self::SLUG, 'settings_updated', __( 'Settings saved.', 'wp-approve-user' ), 'success' );
+		}
+		set_transient( 'settings_errors', get_settings_errors(), 30 );
+
+		wp_safe_redirect( network_admin_url( 'settings.php?page=' . self::SLUG . '&settings-updated=true' ) );
+		// @codeCoverageIgnoreStart
+		exit;
+		// @codeCoverageIgnoreEnd
+	}
+
+	/**
 	 * Prints the description for the email-contents section.
 	 *
 	 * @since 13
@@ -252,7 +284,7 @@ class WPAU_Settings {
 
 		printf(
 			/* translators: Placeholders. */
-			esc_html_x( 'To take advantage of dynamic data, you can use the following placeholders: %s. Username will be the user login in most cases.', 'Placeholders', 'wp-approve-user' ),
+			esc_html_x( 'To take advantage of dynamic data, you can use the following placeholders: %s.', 'Placeholders', 'wp-approve-user' ),
 			sprintf( '<code>%s</code>', implode( '</code>, <code>', $tags ) ) // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		);
 	}
@@ -635,6 +667,9 @@ class WPAU_Settings {
 	/**
 	 * Sanitizes the settings input.
 	 *
+	 * Core runs this twice when the option doesn't exist yet, so it has to accept
+	 * its own output.
+	 *
 	 * @since 13
 	 *
 	 * @param mixed $input Form input; expected to be an array, but WP may pass
@@ -647,8 +682,8 @@ class WPAU_Settings {
 		}
 
 		return array(
-			'wpau-send-approve-email'   => isset( $input['wpau-send-approve-email'] ),
-			'wpau-send-unapprove-email' => isset( $input['wpau-send-unapprove-email'] ),
+			'wpau-send-approve-email'   => ! empty( $input['wpau-send-approve-email'] ),
+			'wpau-send-unapprove-email' => ! empty( $input['wpau-send-unapprove-email'] ),
 			'wpau-approve-email'        => isset( $input['wpau-approve-email'] ) ? trim( $input['wpau-approve-email'] ) : '',
 			'wpau-unapprove-email'      => isset( $input['wpau-unapprove-email'] ) ? trim( $input['wpau-unapprove-email'] ) : '',
 			'auto_approve_rules'        => $this->sanitize_auto_approve_rules(

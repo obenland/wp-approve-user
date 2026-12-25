@@ -53,16 +53,12 @@ class WPAU_Mark_Helpers_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Documents the current contract: mark_approved() always fires
-	 * `wpau_approve`, even when the user is already approved.
-	 *
-	 * The helper performs no short-circuit on existing meta, so downstream
-	 * listeners must tolerate repeated invocations. If a future change adds
-	 * idempotency, update this test to assert the new contract.
+	 * Approving a user who is already approved doesn't fire `wpau_approve`,
+	 * which would email them again.
 	 *
 	 * @covers ::mark_approved
 	 */
-	public function test_mark_approved_fires_action_even_when_already_approved() {
+	public function test_mark_approved_does_nothing_when_already_approved() {
 		update_user_meta( self::$user->ID, 'wp-approve-user', 'approved' );
 
 		$fired    = 0;
@@ -77,7 +73,7 @@ class WPAU_Mark_Helpers_Test extends WP_UnitTestCase {
 			remove_action( 'wpau_approve', $listener );
 		}
 
-		$this->assertSame( 1, $fired );
+		$this->assertSame( 0, $fired );
 		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( self::$user->ID ) );
 	}
 
