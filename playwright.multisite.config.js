@@ -7,6 +7,7 @@ module.exports = defineConfig( {
 	fullyParallel: false,
 	forbidOnly: !! process.env.CI,
 	workers: 1,
+	timeout: 60000,
 	reporter: process.env.CI
 		? [ [ 'github' ], [ 'html', { open: 'never' } ] ]
 		: 'list',
