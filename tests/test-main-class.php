@@ -990,6 +990,7 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 
 		$_REQUEST['update'] = 'wpau-approved';
 		$_REQUEST['count']  = 2;
+		$_GET['update']     = 'wpau-approved';
 
 		$instance = new Obenland_Wp_Approve_User();
 		$instance->admin_action_wpau_update();
@@ -1003,7 +1004,8 @@ class WPAU_Main_Class_Test extends WP_UnitTestCase {
 		$html = ob_get_clean();
 		$this->assertStringContainsString( '2', $html );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotValidated, WordPress.Security.ValidatedSanitizedInput.InputNotUnslashed, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-		$this->assertSame( -1, $_REQUEST['action'] );
+		$this->assertSame( '-1', $_REQUEST['action'] );
+		$this->assertArrayNotHasKey( 'update', $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 	}
 
 	/**

@@ -856,7 +856,10 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 		}
 
 		// Prevent other admin action handlers from trying to handle our action.
-		$_REQUEST['action'] = -1;
+		$_REQUEST['action'] = '-1';
+
+		// Core shows an empty error on a site's Users tab in the network admin for updates it doesn't know.
+		unset( $_GET['update'] );
 
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 	}
