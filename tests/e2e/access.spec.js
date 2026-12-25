@@ -4,6 +4,7 @@
 const { test, expect } = require( '@playwright/test' );
 const { PASSWORD, createCli, logIn, clickRowAction } = require( './utils' );
 
+/** WP-CLI helpers for the test site. */
 const cli = createCli();
 
 test.describe( 'WP Approve User — access', () => {
@@ -56,17 +57,17 @@ test.describe( 'WP Approve User — access', () => {
 
 	test( 'the site admin is never locked out', async ( { page } ) => {
 		const [ status ] = cli.getStatuses( [ 'admin' ] );
-		const setStatus = ( value ) =>
-			cli.php(
-				`update_user_meta( get_user_by( 'login', 'admin' )->ID, 'wp-approve-user', '${ value }' );`
-			);
 
-		setStatus( 'unapproved' );
+		cli.php(
+			`update_user_meta( get_user_by( 'login', 'admin' )->ID, 'wp-approve-user', 'unapproved' );`
+		);
 		try {
 			await logIn( page, 'admin', 'password' );
 			await expect( page ).toHaveURL( /\/wp-admin\// );
 		} finally {
-			setStatus( status || 'approved' );
+			cli.php(
+				`update_user_meta( get_user_by( 'login', 'admin' )->ID, 'wp-approve-user', '${ status || 'approved' }' );`
+			);
 		}
 	} );
 

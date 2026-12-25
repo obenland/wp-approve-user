@@ -3,12 +3,20 @@
  */
 const { test, expect } = require( './utils' );
 
+/** Scripts of the plugin, without their extension. */
 const NAMES = [
 	'auto-approval-rules',
 	'dashboard-widget',
 	'from-address-hint',
 ];
 
+/**
+ * Replaces the page's content and runs the plugin's scripts on it.
+ *
+ * @param {import('@playwright/test').Page} page Page.
+ * @param {string}                          html Content.
+ * @return {Promise<void>}
+ */
 const loadScripts = ( page, html ) =>
 	page.setContent(
 		html +

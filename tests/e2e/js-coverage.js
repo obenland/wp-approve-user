@@ -7,15 +7,20 @@
 const fs = require( 'node:fs' );
 const path = require( 'node:path' );
 
+/** Folder of the plugin. */
 const ROOT = path.resolve( __dirname, '../..' );
+
+/** Folder with the files that the tests leave behind. */
 const RESULTS = path.join( ROOT, 'test-results' );
 
+/** What Chromium reported for each script on each page. */
 const entries = fs
 	.readdirSync( RESULTS )
 	.map( ( dir ) => path.join( RESULTS, dir, 'js-coverage.json' ) )
 	.filter( ( file ) => fs.existsSync( file ) )
 	.flatMap( ( file ) => JSON.parse( fs.readFileSync( file, 'utf8' ) ) );
 
+/** Places in the code that no test runs. */
 const uncovered = [];
 
 for ( const file of fs.readdirSync( path.join( ROOT, 'js' ) ) ) {

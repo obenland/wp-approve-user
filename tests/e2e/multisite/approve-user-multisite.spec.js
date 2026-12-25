@@ -2,10 +2,17 @@ const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
 const { logIn } = require( '../utils' );
 
+/** Address of the network's second site, without a protocol. */
 const SUB_SITE = `${
 	new URL( process.env.WP_BASE_URL || 'http://localhost:8890' ).host
 }/sub`;
 
+/**
+ * Runs a WP-CLI command.
+ *
+ * @param {string} args Command and its arguments.
+ * @return {string} Output of the command.
+ */
 function wp( args ) {
 	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
@@ -14,6 +21,12 @@ function wp( args ) {
 		.trim();
 }
 
+/**
+ * Runs a WP-CLI command that may fail.
+ *
+ * @param {string} args Command and its arguments.
+ * @return {string} Output of the command, or an empty string if it failed.
+ */
 function tryWp( args ) {
 	try {
 		return wp( args );
@@ -22,11 +35,21 @@ function tryWp( args ) {
 	}
 }
 
-// Multisite usernames must be lowercase alphanumeric only — no hyphens.
+/**
+ * Builds a unique username. Networks only allow lowercase letters and numbers.
+ *
+ * @param {string} suffix Tells the users of the tests apart.
+ * @return {string} Username.
+ */
 function makeUsername( suffix ) {
 	return `wpaums${ suffix }${ Date.now() }`;
 }
 
+/**
+ * Logs out.
+ *
+ * @param {import('@playwright/test').Page} page Page.
+ */
 async function logout( page ) {
 	await page.goto( '/wp-login.php?action=logout' );
 	const confirmLink = page.locator( 'a', { hasText: 'log out' } );
@@ -35,6 +58,11 @@ async function logout( page ) {
 	}
 }
 
+/**
+ * Finds the ID of the network's second site.
+ *
+ * @return {number} Site ID, or 0 if there is no such site.
+ */
 function getSubSiteId() {
 	// `wp site list` default table output isn't a stable interface — parse the
 	// JSON format instead so formatting or locale changes can't break this.
