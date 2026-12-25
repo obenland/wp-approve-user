@@ -6,7 +6,7 @@ Donate link: <https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 16
+Stable tag: 17
 License: GPLv2 or later
 License URI: <https://www.gnu.org/licenses/gpl-2.0.html>
 
@@ -83,6 +83,10 @@ Yes! Under Settings > Approve User, you can choose when to send an email and cus
 
 ## Upgrade Notice
 
+### 17
+
+Lets AI assistants that are connected to your site list users who are waiting for approval, and approve or unapprove them.
+
 ### 16
 
 The dashboard widget keeps showing five users while more are waiting for approval. Approving users on a site’s Users tab in the network admin shows a confirmation again.
@@ -97,6 +101,11 @@ Fixes Application Password authentication ignoring the approval state. Unapprove
 
 
 ## Changelog
+
+### 17
+
+* AI assistants that are connected through WordPress’s MCP Adapter plugin can now list the users who are waiting for approval, and approve or unapprove them. Needs WordPress 6.9 or newer.
+* For developers: adds the `wp-approve-user/get-pending-users` ability.
 
 ### 16
 
