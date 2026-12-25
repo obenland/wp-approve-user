@@ -17,7 +17,28 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+            - name: Check that the stable tag is released
+              id: stable
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  tag=$(sed -nE '/^Stable tag:/{s/^Stable tag:[[:space:]]+//;s/[[:space:]]+$//;p;q;}' README.md)
+                  status=$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 30 --max-time 60 --retry 3 --retry-delay 2 "https://plugins.svn.wordpress.org/wp-approve-user/tags/$tag/README.md")
+                  case "$status" in
+                      200)
+                          echo "released=true" >> "$GITHUB_OUTPUT"
+                          ;;
+                      404)
+                          # deploy.yml publishes the readme and assets along with the code once the version is tagged.
+                          echo "::notice::Version $tag is not on WordPress.org yet, so the readme and assets were not synced."
+                          ;;
+                      *)
+                          echo "Unexpected response for tag '$tag': HTTP $status" >&2
+                          exit 1
+                          ;;
+                  esac
             - name: WordPress.org plugin asset/readme update
+              if: steps.stable.outputs.released == 'true'
               uses: 10up/action-wordpress-plugin-asset-update@2480306f6f693672726d08b5917ea114cb2825f7 # 2.2.0
               env:
                   SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
