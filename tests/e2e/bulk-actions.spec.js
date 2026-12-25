@@ -78,12 +78,12 @@ test.describe
 		await expect( page ).toHaveURL( /\/wp-admin\/users\.php/ );
 		await expect( page ).not.toHaveURL( /role=wpau_pending/ );
 
-		expect( wp( `user meta get ${ userA } wp-approve-user` ) ).toBe(
-			'approved'
-		);
-		expect( wp( `user meta get ${ userB } wp-approve-user` ) ).toBe(
-			'approved'
-		);
+		expect(
+			wp( `user meta get ${ userA } wp-approve-user --skip-plugins` )
+		).toBe( 'approved' );
+		expect(
+			wp( `user meta get ${ userB } wp-approve-user --skip-plugins` )
+		).toBe( 'approved' );
 	} );
 } );
 
@@ -131,15 +131,15 @@ test.describe
 		// One unapproved user remains, so we should stay on the role view.
 		await expect( page ).toHaveURL( /role=wpau_unapproved/ );
 
-		expect( wp( `user meta get ${ userA } wp-approve-user` ) ).toBe(
-			'approved'
-		);
-		expect( wp( `user meta get ${ userB } wp-approve-user` ) ).toBe(
-			'approved'
-		);
-		expect( wp( `user meta get ${ userC } wp-approve-user` ) ).toBe(
-			'unapproved'
-		);
+		expect(
+			wp( `user meta get ${ userA } wp-approve-user --skip-plugins` )
+		).toBe( 'approved' );
+		expect(
+			wp( `user meta get ${ userB } wp-approve-user --skip-plugins` )
+		).toBe( 'approved' );
+		expect(
+			wp( `user meta get ${ userC } wp-approve-user --skip-plugins` )
+		).toBe( 'unapproved' );
 	} );
 } );
 
@@ -183,11 +183,11 @@ test.describe
 			page.locator( '#setting-error-wpau-unapproved' )
 		).toContainText( /2 users unapproved\./i );
 
-		expect( wp( `user meta get ${ userA } wp-approve-user` ) ).toBe(
-			'unapproved'
-		);
-		expect( wp( `user meta get ${ userB } wp-approve-user` ) ).toBe(
-			'unapproved'
-		);
+		expect(
+			wp( `user meta get ${ userA } wp-approve-user --skip-plugins` )
+		).toBe( 'unapproved' );
+		expect(
+			wp( `user meta get ${ userB } wp-approve-user --skip-plugins` )
+		).toBe( 'unapproved' );
 	} );
 } );

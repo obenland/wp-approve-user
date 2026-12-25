@@ -97,7 +97,7 @@ Any new top-level code in `wp-approve-user.php` must respect the gate or it will
 
 ### Three-state approval model
 
-`wp-approve-user` user meta holds one of `approved`, `unapproved`, `pending`. Missing meta means the user predates the plugin and is treated as approved; an empty value is not. Legacy boolean writes from third-party integrations are coerced to the strings by the `register_meta()` sanitize callback `sanitize_status_meta()`. `upgrade.php` runs `wpau_upgrade_to_N()` branches on `admin_init` while the `wpau_db_version` site option is behind `$wpau_db_version` (currently 13). Bump the constant and add a branch for schema changes.
+`wp-approve-user` user meta holds one of `approved`, `unapproved`, `pending`. Missing meta means the user predates the plugin and is treated as approved; an empty value is not. Legacy boolean writes from third-party integrations are coerced to the strings by the `register_meta()` sanitize callback `sanitize_status_meta()`. Reads go the other way: the `get_user_metadata` filter `translate_status_read()` makes `get_user_meta( $id, 'wp-approve-user', true )` return `true` for `approved` and `false` for `pending` and `unapproved`. Plugin code and tests read the stored string with `Obenland_Wp_Approve_User::read_status_raw()`. `upgrade.php` runs `wpau_upgrade_to_N()` branches on `admin_init` while the `wpau_db_version` site option is behind `$wpau_db_version` (currently 13). Bump the constant and add a branch for schema changes.
 
 User meta owned by the plugin (all cleared by `uninstall.php`): `wp-approve-user` (status), `wp-approve-user-mail-sent`, `wp-approve-user-new-registration` (distinguishes a fresh registration from a later unapproval for the rejection email), `wp-approve-user-ip` (captured at registration for IP-range auto-approval rules), `wp-approve-user-from-address-hint-dismissed`.
 
@@ -119,7 +119,7 @@ PHPUnit discovers `test-*.php` anywhere under the repo; keep tests in `tests/`, 
 
 ## Project-specific rules
 
-- **Three-state meta**: never assume boolean. Compare against `'approved'` / `'unapproved'` / `'pending'`.
+- **Three-state meta**: read the status with `Obenland_Wp_Approve_User::read_status_raw()` and compare against `'approved'` / `'unapproved'` / `'pending'`. Never compare the result of `get_user_meta()` to those strings; it returns a boolean.
 - **`wpau_` prefix** for all global functions, hooks, and options. Textdomain is `wp-approve-user`.
 - Public actions: `wpau_approve`, `wpau_unapprove`. Public filters: `wpau_default_options`, `wpau_update_message_handler`, `wpau_message_placeholders`, `wpau_auto_approve_rules` (the last is not yet in `README.md`). Document new hooks in `README.md`; don't rename without a deprecation path.
 - **No JS/CSS build step.** Each file in `js/` and `css/` has a hand-maintained `.min` sibling. Classes enqueue the `.min` variant unless `SCRIPT_DEBUG` is on, so update the minified file in the same commit as the source.

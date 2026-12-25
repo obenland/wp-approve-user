@@ -90,7 +90,9 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 		await row.locator( '[data-wpau-action="approve"]' ).click();
 		await expect( row ).toHaveCount( 0, { timeout: 5000 } );
 
-		const status = wp( `user meta get ${ approveUser } wp-approve-user` );
+		const status = wp(
+			`user meta get ${ approveUser } wp-approve-user --skip-plugins`
+		);
 		expect( status ).toBe( 'approved' );
 	} );
 
@@ -108,7 +110,9 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 		await row.locator( '[data-wpau-action="unapprove"]' ).click();
 		await expect( row ).toHaveCount( 0, { timeout: 5000 } );
 
-		const status = wp( `user meta get ${ rejectUser } wp-approve-user` );
+		const status = wp(
+			`user meta get ${ rejectUser } wp-approve-user --skip-plugins`
+		);
 		expect( status ).toBe( 'unapproved' );
 	} );
 } );

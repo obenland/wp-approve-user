@@ -101,7 +101,9 @@ test.describe.serial( 'Abilities API', () => {
 			status: 'approved',
 		} );
 
-		const meta = wp( `user meta get ${ userId } wp-approve-user` );
+		const meta = wp(
+			`user meta get ${ userId } wp-approve-user --skip-plugins`
+		);
 		expect( meta ).toBe( 'approved' );
 	} );
 } );

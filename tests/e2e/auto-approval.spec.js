@@ -134,9 +134,11 @@ test.describe.serial( 'WP Approve User — auto-approval rules', () => {
 				{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
 			);
 
-			expect( wp( `user meta get ${ username } wp-approve-user` ) ).toBe(
-				'approved'
-			);
+			expect(
+				wp(
+					`user meta get ${ username } wp-approve-user --skip-plugins`
+				)
+			).toBe( 'approved' );
 		} finally {
 			try {
 				wp( `user delete ${ username } --yes` );
@@ -165,9 +167,11 @@ test.describe.serial( 'WP Approve User — auto-approval rules', () => {
 				{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
 			);
 
-			expect( wp( `user meta get ${ username } wp-approve-user` ) ).toBe(
-				'pending'
-			);
+			expect(
+				wp(
+					`user meta get ${ username } wp-approve-user --skip-plugins`
+				)
+			).toBe( 'pending' );
 		} finally {
 			try {
 				wp( `user delete ${ username } --yes` );

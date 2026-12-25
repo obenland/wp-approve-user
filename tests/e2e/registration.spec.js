@@ -62,9 +62,11 @@ test.describe( 'WP Approve User — registration meta and message', () => {
 
 			// user_register() drops both the status and the new-registration
 			// flag onto the user.
-			expect( wp( `user meta get ${ username } wp-approve-user` ) ).toBe(
-				'pending'
-			);
+			expect(
+				wp(
+					`user meta get ${ username } wp-approve-user --skip-plugins`
+				)
+			).toBe( 'pending' );
 			expect(
 				wp(
 					`user meta get ${ username } wp-approve-user-new-registration`
