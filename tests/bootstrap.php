@@ -7,6 +7,9 @@
 
 define( 'TESTS_PLUGIN_DIR', dirname( __DIR__ ) );
 
+// No test may depend on another server.
+define( 'WP_HTTP_BLOCK_EXTERNAL', true );
+
 // Determine correct location for plugins directory to use.
 if ( false !== getenv( 'WP_PLUGIN_DIR' ) ) {
 	define( 'WP_PLUGIN_DIR', getenv( 'WP_PLUGIN_DIR' ) );
@@ -68,5 +71,24 @@ function _manually_load_plugin() {
 }
 tests_add_filter( 'muplugins_loaded', '_manually_load_plugin' );
 
+$_coverage_file = getenv( 'BOOTSTRAP_COVERAGE' );
+
+// PHPUnit only counts lines that run during a test, so count those that run while the plugin loads here.
+if ( $_coverage_file ) {
+	$_filter = new SebastianBergmann\CodeCoverage\Filter();
+	$_filter->includeFiles( glob( TESTS_PLUGIN_DIR . '/*.php' ) );
+
+	$_coverage = new SebastianBergmann\CodeCoverage\CodeCoverage(
+		( new SebastianBergmann\CodeCoverage\Driver\Selector() )->forLineCoverage( $_filter ),
+		$_filter
+	);
+	$_coverage->start( 'bootstrap' );
+}
+
 // Start up the WP testing environment.
 require $_tests_dir . '/includes/bootstrap.php';
+
+if ( $_coverage_file ) {
+	$_coverage->stop();
+	( new SebastianBergmann\CodeCoverage\Report\PHP() )->process( $_coverage, $_coverage_file );
+}

@@ -62,7 +62,7 @@ test.describe.serial( 'WP Approve User — closed registration', () => {
 		await expect( notice ).toHaveCount( 0 );
 	} );
 
-	test( 'reopening registration only approves users without a status', async ( {
+	test( 'reopening registration only approves users without a status and removes the request', async ( {
 		page,
 	} ) => {
 		await logIn( page, 'admin', 'password' );
@@ -76,5 +76,10 @@ test.describe.serial( 'WP Approve User — closed registration', () => {
 		expect(
 			cli.getStatuses( [ pending, unapproved, statusless ] )
 		).toEqual( [ 'pending', 'unapproved', 'approved' ] );
+
+		await page.goto( '/wp-admin/users.php' );
+		await expect(
+			page.locator( '.notice', { hasText: 'enable user registrations' } )
+		).toHaveCount( 0 );
 	} );
 } );

@@ -14,7 +14,7 @@ const { execSync } = require( 'node:child_process' );
 const { logIn } = require( './utils' );
 
 function wp( args ) {
-	return execSync( `npx wp-env run cli wp ${ args }`, {
+	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
 	} )
 		.toString()
@@ -24,7 +24,7 @@ function wp( args ) {
 function setWpauOption( value ) {
 	const encoded = Buffer.from( JSON.stringify( value ) ).toString( 'base64' );
 	const php = `update_option('wp-approve-user', json_decode(base64_decode('${ encoded }'), true));`;
-	execSync( `npx wp-env run cli wp eval ${ JSON.stringify( php ) }`, {
+	execSync( `${ process.env.WP_COMMAND } eval ${ JSON.stringify( php ) }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
 	} );
 }
@@ -122,7 +122,7 @@ test.describe.serial( 'WP Approve User — auto-approval rules', () => {
 			const php = `Obenland_Wp_Approve_User::get_instance()->auto_approve_user( (int) get_user_by('login', '${ username }')->ID );`;
 			const encoded = Buffer.from( php ).toString( 'base64' );
 			execSync(
-				`npx wp-env run cli wp eval ${ JSON.stringify(
+				`${ process.env.WP_COMMAND } eval ${ JSON.stringify(
 					`eval(base64_decode('${ encoded }'));`
 				) }`,
 				{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
@@ -155,7 +155,7 @@ test.describe.serial( 'WP Approve User — auto-approval rules', () => {
 			const php = `Obenland_Wp_Approve_User::get_instance()->auto_approve_user( (int) get_user_by('login', '${ username }')->ID );`;
 			const encoded = Buffer.from( php ).toString( 'base64' );
 			execSync(
-				`npx wp-env run cli wp eval ${ JSON.stringify(
+				`${ process.env.WP_COMMAND } eval ${ JSON.stringify(
 					`eval(base64_decode('${ encoded }'));`
 				) }`,
 				{ stdio: [ 'ignore', 'pipe', 'inherit' ] }

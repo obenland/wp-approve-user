@@ -1,17 +1,26 @@
 const { execSync } = require( 'node:child_process' );
+const { createCli } = require( '../utils' );
 
 function wp( args ) {
-	return execSync(
-		`npx wp-env --config=.wp-env.multisite.json run cli wp ${ args }`,
-		{
-			stdio: [ 'ignore', 'pipe', 'inherit' ],
-		}
-	)
+	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
+		stdio: [ 'ignore', 'pipe', 'inherit' ],
+	} )
 		.toString()
 		.trim();
 }
 
 module.exports = async function globalSetup() {
+	/*
+	 * Specs run WP-CLI in the container, because each `wp-env run` asks api.wordpress.org for the
+	 * latest version, and fails without an answer.
+	 */
+	const container = execSync(
+		'npx wp-env --config=.wp-env.multisite.json run cli hostname'
+	)
+		.toString()
+		.trim();
+	process.env.WP_COMMAND = `docker exec ${ container } wp`;
+
 	// Make sure registration is on across the network so the plugin actually
 	// loads. Multisite stores this under the `registration` site option, and
 	// `get_option( 'users_can_register' )` is then derived from it via the
@@ -31,6 +40,8 @@ module.exports = async function globalSetup() {
 	} catch {
 		// Already network-active.
 	}
+
+	createCli().storeNews();
 
 	// Reset the captured-mail bucket from any previous run.
 	wp( "site option update wpau_captured_mail '[]' --format=json" );

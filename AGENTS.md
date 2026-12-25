@@ -25,7 +25,7 @@ npm ci && composer install  # wp-env, wp-scripts, Playwright; PHPUnit + WPCS int
 npm run start:tests
 npm test                    # single-site PHPUnit
 npm run test-php-multisite  # multisite PHPUnit (same DB, run sequentially)
-npm run test-php-coverage   # writes coverage.xml inside the container
+npm run test-php-coverage   # needs start:tests -- --xdebug=coverage; fails below 100%
 npm run get-coverage        # copy coverage.xml to the host
 ```
 
@@ -44,13 +44,16 @@ npx wp-env run cli --config .wp-env.tests.json \
 
 ### Playwright e2e
 
-`tests/e2e/*.spec.js` drive `http://localhost:8888` (start `npm run start` first); `tests/e2e/multisite/` drives `http://localhost:8890`. `globalSetup` re-enables `users_can_register` via wp-cli, and specs seed users with `npx wp-env run cli wp …`; new specs use the helpers in `tests/e2e/utils.js`. Both sites capture outgoing mail in the `wpau_captured_mail` site option instead of sending it, through the `wpau-mail-capture` mu-plugin fixture. Reports and traces land in `playwright-report/` and `test-results/`, both gitignored and distignored.
+`tests/e2e/*.spec.js` drive `http://localhost:8888` (start `npm run start` first); `tests/e2e/multisite/` drives `http://localhost:8890`. `globalSetup` re-enables `users_can_register` via wp-cli, and specs seed users with `${ process.env.WP_COMMAND } …`, which runs WP-CLI without the request to api.wordpress.org that every `wp-env run` makes; new specs use the helpers in `tests/e2e/utils.js`. The multisite site has `SCRIPT_DEBUG` off, so its specs run the `.min` scripts. Both sites capture outgoing mail in the `wpau_captured_mail` site option instead of sending it, through the `wpau-mail-capture` mu-plugin fixture. Reports and traces land in `playwright-report/` and `test-results/`, both gitignored and distignored.
 
 ```bash
 npm run test:e2e:install   # one-time chromium install
 npm run test:e2e           # single-site
+npm run test:e2e:js-coverage # lists code in js/ that the last test:e2e did not run
 npm run test:e2e:multisite # needs npm run start:multisite
 ```
+
+`js/` has no unit tests; its coverage comes from the single-site specs. CI fails when they leave any code out. A spec only counts when it imports `test` from `tests/e2e/utils.js`. Nothing in the suites may depend on another server: the specs block every host but `localhost`, PHPUnit blocks outgoing requests, and `tests/fixtures/news-feed.php` stores the author’s news feed that the settings page shows.
 
 ### Visual verification for agents
 
@@ -104,7 +107,9 @@ Multisite branches exist throughout: `network_admin_menu` replaces `admin_menu`,
 
 `tests/bootstrap.php` loads `wp-approve-user.php` with `pre_option_users_can_register` forced off so `noop.php` is included too. It then unhooks `wp_approve_user_instantiate`, so no main-class hooks are registered globally: each test creates its own instance and calls `plugins_loaded()` when it needs the hooks. `WP_UnitTestCase` restores `$wp_filter` after every test, so filters added inside a test need no manual removal. Activation hooks still do not run in the harness.
 
-PHPUnit discovers `test-*.php` anywhere under the repo; keep tests in `tests/`, one file per class or concern, named after what they cover. CI (`.github/workflows/phpunit.yml`) runs PHP 7.4 and 8.4 against latest WordPress, plus PHP 7.4/WP 6.4 and PHP 8.4/WP trunk, single-site and multisite — avoid syntax that breaks 7.4.
+PHPUnit discovers `test-*.php` anywhere under the repo; keep tests in `tests/`, one file per class or concern, named after what they cover. CI (`.github/workflows/phpunit.yml`) runs PHP 7.4 and 8.4 against latest WordPress, plus PHP 7.4/WP 6.4 and PHP 8.4/WP trunk, single-site and multisite — avoid syntax that breaks 7.4. A line no test runs fails the coverage check, `class-obenland-wp-plugins-v5.php` included.
+
+`.github/workflows/update-tested-up-to.yml` runs PHPUnit and both Playwright suites against each new WordPress release and then raises `Tested up to` without anyone looking, so specs must neither skip nor retry.
 
 The PHPUnit, coverage and Playwright checks are required on `trunk`, but skip the paths under `paths-ignore` in their workflows. A PR that only touches those, such as `.distignore` or `.wordpress-org/`, stays blocked.
 

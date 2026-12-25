@@ -10,7 +10,7 @@
 	"config": {
 		"WP_DEBUG": true,
 		"WP_DEBUG_LOG": true,
-		"SCRIPT_DEBUG": true
+		"SCRIPT_DEBUG": false
 	},
 	"mappings": {
 		"wp-content/mu-plugins": "./tests/fixtures/mu-plugins",

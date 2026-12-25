@@ -76,6 +76,7 @@
 		"get-coverage": "wp-env run cli --config .wp-env.tests.json --env-cwd=/var/www/html/wp-content/plugins/wp-approve-user cat coverage.xml > ./coverage.xml",
 		"test:e2e": "playwright test",
 		"test:e2e:ui": "playwright test --ui",
+		"test:e2e:js-coverage": "node tests/e2e/js-coverage.js",
 		"test:e2e:install": "playwright install --with-deps chromium",
 		"test:e2e:multisite": "playwright test --config=playwright.multisite.config.js",
 		"test:e2e:multisite:ui": "playwright test --config=playwright.multisite.config.js --ui",

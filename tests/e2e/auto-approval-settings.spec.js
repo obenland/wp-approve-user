@@ -1,8 +1,7 @@
 /**
  * Editing auto-approval rules on the settings page, and what the first save stores.
  */
-const { test, expect } = require( '@playwright/test' );
-const { createCli, logIn } = require( './utils' );
+const { test, expect, createCli, logIn } = require( './utils' );
 
 const cli = createCli();
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
@@ -87,11 +86,53 @@ test.describe( 'WP Approve User — auto-approval rule editor', () => {
 
 	test( 'removing the only rule clears it', async ( { page } ) => {
 		const row = page.locator( '.wpau-auto-approve-rule' );
-		await row.locator( 'input[type="text"]' ).fill( 'example.test' );
-		await row.locator( '.wpau-remove-auto-approve-rule' ).click();
+		const value = row.locator( 'input[type="text"]' );
+		await value.fill( 'example.test' );
+		await value.click();
+		await expect( value ).toHaveValue( 'example.test' );
 
+		await row.locator( '.wpau-remove-auto-approve-rule' ).click();
 		await expect( row ).toHaveCount( 1 );
-		await expect( row.locator( 'input[type="text"]' ) ).toHaveValue( '' );
+		await expect( value ).toHaveValue( '' );
+	} );
+
+	test( 'the editor works when another plugin changes the fields', async ( {
+		page,
+	} ) => {
+		const rows = page.locator( '.wpau-auto-approve-rule' );
+		const add = page.locator( 'button[name="wpau_auto_approve_add_row"]' );
+
+		// Without rule types, there is no example to show in the field either.
+		const type = rows.locator( '.wpau-auto-approve-rule-type' );
+		await type.evaluate( ( select ) => {
+			select.replaceChildren();
+			select.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+		} );
+		await expect(
+			rows.locator( '.wpau-auto-approve-rule-value' )
+		).toHaveAttribute( 'placeholder', '' );
+		await rows.evaluate(
+			( row ) => ( row.querySelector( 'input' ).placeholder = 'Example' )
+		);
+		await add.click();
+		await expect(
+			rows.nth( 1 ).locator( '.wpau-auto-approve-rule-value' )
+		).toHaveAttribute( 'placeholder', '' );
+
+		// A row without a text field doesn't affect the numbers of new rows.
+		await rows
+			.first()
+			.locator( 'input' )
+			.evaluate( ( input ) => input.remove() );
+		await add.click();
+		await expect( rows ).toHaveCount( 3 );
+
+		// New rows are copies, so there are none without a row to copy.
+		await rows.evaluateAll( ( all ) =>
+			all.forEach( ( row ) => row.remove() )
+		);
+		await add.click();
+		await expect( rows ).toHaveCount( 0 );
 	} );
 
 	test( 'an invalid rule is ignored with a notice', async ( { page } ) => {

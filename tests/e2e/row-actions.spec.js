@@ -6,12 +6,11 @@
  * unapprove flow, the per-status visibility rules, and the rule that the
  * current user never sees row actions on their own row.
  */
-const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, logIn } = require( './utils' );
 
 function wp( args ) {
-	return execSync( `npx wp-env run cli wp ${ args }`, {
+	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
 	} )
 		.toString()
@@ -98,6 +97,28 @@ test.describe.serial( 'WP Approve User — row action visibility', () => {
 
 		await expect( userRow.locator( 'a.submitapprove' ) ).toBeVisible();
 		await expect( userRow.locator( 'a.submitunapprove' ) ).toHaveCount( 0 );
+	} );
+
+	test( 'rows of pending and unapproved users are highlighted', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto( `/wp-admin/users.php?s=${ stamp }` );
+		const row = ( user ) =>
+			page.locator( '#the-list tr', { hasText: user } );
+
+		await expect( row( pendingUser ) ).toHaveCSS(
+			'background-color',
+			'rgb(255, 255, 224)'
+		);
+		await expect( row( unapprovedUser ) ).toHaveCSS(
+			'background-color',
+			'rgb(250, 175, 170)'
+		);
+		await expect( row( approvedUser ) ).not.toHaveAttribute(
+			'style',
+			/background-color/
+		);
 	} );
 
 	test( 'admin does not see approve/unapprove links on their own row', async ( {

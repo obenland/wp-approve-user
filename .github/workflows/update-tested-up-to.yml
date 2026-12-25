@@ -68,13 +68,13 @@ jobs:
                   echo "Bump needed: $current -> $short (WP $latest)"
 
     validate:
-        name: Validate against latest WordPress
+        name: PHPUnit against latest WordPress
         needs: check
         if: needs.check.outputs.needs_update == 'true'
         runs-on: ubuntu-latest
         timeout-minutes: 30
         env:
-            WP_ENV_CORE: 'https://wordpress.org/wordpress-latest.zip'
+            WP_ENV_CORE: 'https://wordpress.org/wordpress-${{ needs.check.outputs.full }}.zip'
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -109,8 +109,57 @@ jobs:
             - name: Run PHP unit tests (multisite) against latest WordPress
               run: npm run test-php-multisite
 
+    validate-e2e:
+        name: Playwright against latest WordPress (${{ matrix.site }})
+        needs: check
+        if: needs.check.outputs.needs_update == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - site: single site
+                      start: start
+                      test: test:e2e
+                    - site: multisite
+                      start: start:multisite
+                      test: test:e2e:multisite
+        env:
+            WP_ENV_CORE: 'https://wordpress.org/wordpress-${{ needs.check.outputs.full }}.zip'
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Setup Node.js (.nvmrc)
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: '.nvmrc'
+                  cache: npm
+
+            - name: npm install
+              run: npm ci
+
+            - name: Install Playwright browsers
+              run: npm run test:e2e:install
+
+            - name: Start WordPress (latest stable)
+              run: npm run ${{ matrix.start }}
+
+            - name: Run Playwright tests against latest WordPress
+              run: npm run ${{ matrix.test }}
+
+            - name: Upload Playwright report
+              if: ${{ failure() }}
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: playwright-report-${{ matrix.site }}
+                  path: playwright-report/
+                  retention-days: 7
+
     update:
-        needs: [check, validate]
+        needs: [check, validate, validate-e2e]
         # Pin to trunk so a workflow_dispatch from a feature branch can't
         # auto-merge that branch's changes into trunk (peter-evans/create-pull-request
         # would otherwise produce a PR from the dispatched branch's tree).

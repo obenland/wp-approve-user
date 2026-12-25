@@ -1,36 +1,75 @@
 /**
  * Helpers shared by the Playwright specs.
  */
-const { execFileSync } = require( 'node:child_process' );
-const { expect } = require( '@playwright/test' );
+const { execSync } = require( 'node:child_process' );
+const fs = require( 'node:fs' );
+const { test: base, expect } = require( '@playwright/test' );
 
 const PASSWORD = 'Correct-Horse-Battery-Staple-1';
 
+/** Test function that records which code of the plugin's scripts ran, for js-coverage.js. */
+const test = base.extend( {
+	page: async ( { page }, runTest, testInfo ) => {
+		const scripts = [];
+		const session = await page.context().newCDPSession( page );
+		const collect = async () => {
+			const { result } = await session.send(
+				'Profiler.takePreciseCoverage'
+			);
+			scripts.push(
+				...result.filter( ( { url } ) =>
+					url.includes( '/plugins/wp-approve-user/js/' )
+				)
+			);
+		};
+
+		await session.send( 'Profiler.enable' );
+		await session.send( 'Profiler.startPreciseCoverage', {
+			callCount: true,
+			detailed: true,
+		} );
+		/*
+		 * Chromium forgets what ran on a page once the browser leaves it, and takes no commands while
+		 * it does. Pausing just before that is the last chance to ask.
+		 */
+		session.on( 'Debugger.paused', async () => {
+			await collect();
+			await session.send( 'Debugger.resume' );
+		} );
+		await session.send( 'Debugger.enable' );
+		await page.addInitScript( () =>
+			window.addEventListener( 'beforeunload', () => {
+				// eslint-disable-next-line no-debugger
+				debugger;
+			} )
+		);
+		await runTest( page );
+		await collect();
+		fs.writeFileSync(
+			testInfo.outputPath( 'js-coverage.json' ),
+			JSON.stringify( scripts )
+		);
+	},
+} );
+
 /**
- * Builds helpers that set up and inspect one of the wp-env sites through WP-CLI.
+ * Builds helpers that set up and inspect the site through WP-CLI.
  *
- * @param {string} [config] wp-env config file, when it isn't the default one.
  * @return {Object} Helpers.
  */
-function createCli( config ) {
+function createCli() {
 	/**
 	 * Runs PHP on the site and returns what it echoes.
 	 *
-	 * The code is base64-encoded, so none of the shells in between interpret it.
+	 * The code is base64-encoded, so the shell doesn't interpret it.
 	 *
 	 * @param {string} code PHP code.
 	 * @return {string} Output.
 	 */
 	function php( code ) {
 		const encoded = Buffer.from( code ).toString( 'base64' );
-		return execFileSync(
-			'npx',
-			[
-				'wp-env',
-				...( config ? [ `--config=${ config }` ] : [] ),
-				...[ 'run', 'cli', 'wp', 'eval' ],
-				`eval(base64_decode('${ encoded }'));`,
-			],
+		return execSync(
+			`${ process.env.WP_COMMAND } eval "eval(base64_decode('${ encoded }'));"`,
 			{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
 		)
 			.toString()
@@ -44,6 +83,14 @@ function createCli( config ) {
 
 	return {
 		php,
+
+		/** Stores the news that the settings page shows, so no test waits for the live feed. */
+		storeNews() {
+			php( `
+				require_once WP_PLUGIN_DIR . '/wp-approve-user/tests/fixtures/news-feed.php';
+				wpau_store_news_feed( '<item><title>Test post</title><link>https://example.org/post/#more</link></item>' );
+			` );
+		},
 
 		/**
 		 * Creates subscribers.
@@ -199,6 +246,8 @@ async function clickRowAction( page, username, selector ) {
 }
 
 module.exports = {
+	test,
+	expect,
 	PASSWORD,
 	createCli,
 	logIn,

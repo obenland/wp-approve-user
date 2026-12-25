@@ -48,7 +48,7 @@ npm run test:e2e           # run headless
 npm run test:e2e:ui        # interactive UI mode
 ```
 
-The harness in `tests/e2e/` drives the real site at `http://localhost:8888`, so wp-env must be started first (`npm run start`). Tests use `wp-env run cli wp …` inside `beforeAll` to create a pending user, then exercise the admin Approve row action.
+The harness in `tests/e2e/` drives the real site at `http://localhost:8888`, so wp-env must be started first (`npm run start`). The specs set up and inspect the site with WP-CLI, through the command that the global setup stores in the environment variable `WP_COMMAND`.
 
 ## Stopping wp-env
 

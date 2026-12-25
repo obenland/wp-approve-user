@@ -16,7 +16,7 @@ const { execSync } = require( 'node:child_process' );
 const { logIn } = require( './utils' );
 
 function wp( args ) {
-	return execSync( `npx wp-env run cli wp ${ args }`, {
+	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
 	} )
 		.toString()
@@ -29,7 +29,7 @@ function wp( args ) {
 function setWpauOption( value ) {
 	const encoded = Buffer.from( JSON.stringify( value ) ).toString( 'base64' );
 	const php = `update_option('wp-approve-user', json_decode(base64_decode('${ encoded }'), true));`;
-	execSync( `npx wp-env run cli wp eval ${ JSON.stringify( php ) }`, {
+	execSync( `${ process.env.WP_COMMAND } eval ${ JSON.stringify( php ) }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
 	} );
 }
@@ -82,6 +82,45 @@ test.describe( 'WP Approve User — settings page rendering', () => {
 		await expect(
 			wrap.locator( 'code', { hasText: /^LOGINLINK$/ } )
 		).toHaveCount( 1 );
+	} );
+} );
+
+test.describe( 'WP Approve User — support the author', () => {
+	test( 'the Plugins screen links to the donation page', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto( '/wp-admin/plugins.php' );
+		await expect(
+			page
+				.getByRole( 'row', { name: /WP Approve User/ } )
+				.getByRole( 'link', { name: 'Donate' } )
+		).toHaveAttribute(
+			'href',
+			/^https:\/\/www\.paypal\.com\/.*hosted_button_id=G65Y5CM3HVRNY/
+		);
+	} );
+
+	test( 'the settings page has a donation box and the latest news', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto( SETTINGS_URL );
+
+		await expect(
+			page.getByRole( 'heading', { name: 'Help spread the word!' } )
+		).toBeVisible();
+		await expect( page.locator( '#side-info-column' ) ).toContainText(
+			'All donations are used to improve WP Approve User'
+		);
+
+		// The global setup stores this post.
+		await expect(
+			page.getByRole( 'heading', { name: 'News from Konstantin' } )
+		).toBeVisible();
+		await expect(
+			page.getByRole( 'link', { name: 'Test post' } )
+		).toHaveAttribute( 'href', /^https:\/\/example\.org\/post\/#utm_/ );
 	} );
 } );
 
@@ -195,7 +234,7 @@ test.describe.serial( 'WP Approve User — approval email dispatch flag', () => 
 		const php = `add_filter('pre_wp_mail', function($null, $atts) { update_option('wpau_test_last_mail_to', is_array($atts['to']) ? $atts['to'][0] : $atts['to']); update_option('wpau_test_last_mail_subject', $atts['subject']); update_option('wpau_test_last_mail_body', $atts['message']); return true; }, 10, 2); update_user_meta(${ userId }, 'wp-approve-user', 'approved'); do_action('wpau_approve', ${ userId });`;
 		const encoded = Buffer.from( php ).toString( 'base64' );
 		execSync(
-			`npx wp-env run cli wp eval ${ JSON.stringify(
+			`${ process.env.WP_COMMAND } eval ${ JSON.stringify(
 				`eval(base64_decode('${ encoded }'));`
 			) }`,
 			{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
