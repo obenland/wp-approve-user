@@ -116,7 +116,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 			)
 		);
 
-		add_filter( 'get_user_metadata', array( __CLASS__, 'translate_status_read' ), 10, 4 );
+		add_filter( 'get_user_metadata', array( __CLASS__, 'translate_status_read' ), 10, 3 );
 
 		$this->hook( 'plugins_loaded' );
 	}
@@ -152,20 +152,6 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	}
 
 	/**
-	 * Reentrancy guard for the `get_user_metadata` translation filter.
-	 *
-	 * Both `get_metadata()` and `get_metadata_raw()` fire the
-	 * `get_{$meta_type}_metadata` short-circuit hook, so reading the raw
-	 * value from inside the callback or from [[read_status_raw]] would
-	 * recurse without this flag.
-	 *
-	 * @since 15
-	 *
-	 * @var bool
-	 */
-	private static $skip_translate = false;
-
-	/**
 	 * Returns the canonical three-state string in storage, bypassing the
 	 * legacy boolean translation filter.
 	 *
@@ -179,15 +165,10 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * @return string The stored status, or '' when no meta row exists.
 	 */
 	public static function read_status_raw( $user_id ) {
-		$previous             = self::$skip_translate;
-		self::$skip_translate = true;
-		try {
-			$value = get_metadata_raw( 'user', $user_id, 'wp-approve-user', true );
-		} finally {
-			self::$skip_translate = $previous;
-		}
+		// Reading all meta at once never triggers the per-key translation filter.
+		$meta = get_user_meta( $user_id );
 
-		return null === $value ? '' : $value;
+		return $meta['wp-approve-user'][0] ?? '';
 	}
 
 	/**
@@ -202,8 +183,8 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 *
 	 * This filter is the read-side counterpart to [[sanitize_status_meta]]:
 	 * `'approved'` → `true`, `'pending'`/`'unapproved'` → `false`. Plugin
-	 * internals call [[read_status_raw]] instead, which trips the
-	 * [[$skip_translate]] guard so they keep seeing the canonical string.
+	 * internals call [[read_status_raw]] instead, so they keep seeing the
+	 * canonical string.
 	 *
 	 * Returns the array form WP core's `get_metadata()` / `get_metadata_raw()`
 	 * expect when short-circuiting: it unwraps `$check[0]` for `$single`
@@ -214,30 +195,20 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * @param mixed  $value     The pre-filter value; non-null when an earlier filter short-circuited.
 	 * @param int    $object_id User ID being read.
 	 * @param string $meta_key  Meta key being read.
-	 * @param bool   $single    Whether to return a single value.
 	 * @return mixed Translated value or the original `$value` to fall through.
 	 */
-	public static function translate_status_read( $value, $object_id, $meta_key, $single ) {
-		if ( null !== $value || 'wp-approve-user' !== $meta_key || self::$skip_translate ) {
+	public static function translate_status_read( $value, $object_id, $meta_key ) {
+		if ( null !== $value || 'wp-approve-user' !== $meta_key ) {
 			return $value;
 		}
 
-		self::$skip_translate = true;
-		try {
-			$raw = get_metadata_raw( 'user', $object_id, 'wp-approve-user', true );
-		} finally {
-			self::$skip_translate = false;
+		$status = self::read_status_raw( $object_id );
+
+		if ( ! in_array( $status, array( 'approved', 'pending', 'unapproved' ), true ) ) {
+			return $value;
 		}
 
-		if ( 'approved' === $raw ) {
-			return array( true );
-		}
-
-		if ( 'pending' === $raw || 'unapproved' === $raw ) {
-			return array( false );
-		}
-
-		return $value;
+		return array( 'approved' === $status );
 	}
 
 	/**

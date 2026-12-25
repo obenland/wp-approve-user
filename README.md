@@ -93,7 +93,8 @@ Fixes Application Password authentication ignoring the approval state. Unapprove
 
 ### 15
 
-* Restores read-side compatibility for third-party integrations (notably Restrict Content Pro) that gate users with `! get_user_meta( $id, 'wp-approve-user', true )`. V13 normalized boolean writes but left reads returning the canonical strings, so pending and unapproved users still appeared "approved" to those consumers. A `get_user_metadata` filter now translates the stored three-state string back to the legacy boolean for outside callers; plugin internals read via `get_metadata_raw()` to keep seeing the raw value.
+* Restores read-side compatibility for third-party integrations (notably Restrict Content Pro) that gate users with `! get_user_meta( $id, 'wp-approve-user', true )`. V13 normalized boolean writes but left reads returning the canonical strings, so pending and unapproved users still appeared “approved” to those consumers. `get_user_meta()` now returns `true` for approved users and `false` for pending and unapproved ones.
+* For developers: code that compares `get_user_meta( $id, 'wp-approve-user', true )` to `'approved'`, `'pending'`, or `'unapproved'` no longer matches. Use `Obenland_Wp_Approve_User::read_status_raw( $id )` to get the stored status instead.
 
 ### 14
 
