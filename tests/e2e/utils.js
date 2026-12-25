@@ -11,23 +11,38 @@ const PASSWORD = 'Correct-Horse-Battery-Staple-1';
 const test = base.extend( {
 	page: async ( { page }, runTest, testInfo ) => {
 		const scripts = [];
-		const collect = async () =>
+		const session = await page.context().newCDPSession( page );
+		const collect = async () => {
+			const { result } = await session.send(
+				'Profiler.takePreciseCoverage'
+			);
 			scripts.push(
-				...( await page.coverage.stopJSCoverage() ).filter(
-					( { url } ) =>
-						url.includes( '/plugins/wp-approve-user/js/' )
+				...result.filter( ( { url } ) =>
+					url.includes( '/plugins/wp-approve-user/js/' )
 				)
 			);
+		};
 
-		await page.coverage.startJSCoverage();
-		// Chromium forgets what ran on a page once the browser leaves it.
-		await page.route( '**', async ( route ) => {
-			if ( route.request().isNavigationRequest() ) {
-				await collect();
-				await page.coverage.startJSCoverage();
-			}
-			await route.fallback();
+		await session.send( 'Profiler.enable' );
+		await session.send( 'Profiler.startPreciseCoverage', {
+			callCount: true,
+			detailed: true,
 		} );
+		/*
+		 * Chromium forgets what ran on a page once the browser leaves it, and takes no commands while
+		 * it does. Pausing just before that is the last chance to ask.
+		 */
+		session.on( 'Debugger.paused', async () => {
+			await collect();
+			await session.send( 'Debugger.resume' );
+		} );
+		await session.send( 'Debugger.enable' );
+		await page.addInitScript( () =>
+			window.addEventListener( 'beforeunload', () => {
+				// eslint-disable-next-line no-debugger
+				debugger;
+			} )
+		);
 		await runTest( page );
 		await collect();
 		fs.writeFileSync(
