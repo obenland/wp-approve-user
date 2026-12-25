@@ -15,7 +15,7 @@ const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
 
 function wp( args ) {
-	return execSync( `npx wp-env run cli wp ${ args }`, {
+	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
 	} )
 		.toString()
@@ -25,7 +25,7 @@ function wp( args ) {
 function setWpauOption( value ) {
 	const encoded = Buffer.from( JSON.stringify( value ) ).toString( 'base64' );
 	const php = `update_option('wp-approve-user', json_decode(base64_decode('${ encoded }'), true));`;
-	execSync( `npx wp-env run cli wp eval ${ JSON.stringify( php ) }`, {
+	execSync( `${ process.env.WP_COMMAND } eval ${ JSON.stringify( php ) }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
 	} );
 }
@@ -156,9 +156,12 @@ test.describe
 		const php = `add_filter('pre_wp_mail', function($null, $atts) { update_option('wpau_test_last_mail_to', is_array($atts['to']) ? $atts['to'][0] : $atts['to']); return true; }, 10, 2); require_once ABSPATH . 'wp-admin/includes/user.php'; wp_delete_user(${ userId });`;
 		const encoded = Buffer.from( php ).toString( 'base64' );
 		const wrapper = `eval(base64_decode('${ encoded }'));`;
-		execSync( `npx wp-env run cli wp eval ${ JSON.stringify( wrapper ) }`, {
-			stdio: [ 'ignore', 'pipe', 'inherit' ],
-		} );
+		execSync(
+			`${ process.env.WP_COMMAND } eval ${ JSON.stringify( wrapper ) }`,
+			{
+				stdio: [ 'ignore', 'pipe', 'inherit' ],
+			}
+		);
 
 		expect( wp( `option get wpau_test_last_mail_to` ) ).toBe(
 			`${ username }@example.test`

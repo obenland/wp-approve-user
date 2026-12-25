@@ -4,7 +4,7 @@
 const { test, expect } = require( '@playwright/test' );
 const { PASSWORD, createCli, logIn, clickRowAction } = require( '../utils' );
 
-const cli = createCli( '.wp-env.multisite.json' );
+const cli = createCli();
 const SETTINGS_URL = '/wp-admin/network/settings.php?page=wp-approve-user';
 const SUB_ID = Number( cli.php( `echo get_id_from_blogname( 'sub' );` ) );
 

@@ -96,6 +96,45 @@ test.describe( 'WP Approve User — auto-approval rule editor', () => {
 		await expect( value ).toHaveValue( '' );
 	} );
 
+	test( 'the editor works when another plugin changes the fields', async ( {
+		page,
+	} ) => {
+		const rows = page.locator( '.wpau-auto-approve-rule' );
+		const add = page.locator( 'button[name="wpau_auto_approve_add_row"]' );
+
+		// Without rule types, there is no example to show in the field either.
+		const type = rows.locator( '.wpau-auto-approve-rule-type' );
+		await type.evaluate( ( select ) => {
+			select.replaceChildren();
+			select.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+		} );
+		await expect(
+			rows.locator( '.wpau-auto-approve-rule-value' )
+		).toHaveAttribute( 'placeholder', '' );
+		await rows.evaluate(
+			( row ) => ( row.querySelector( 'input' ).placeholder = 'Example' )
+		);
+		await add.click();
+		await expect(
+			rows.nth( 1 ).locator( '.wpau-auto-approve-rule-value' )
+		).toHaveAttribute( 'placeholder', '' );
+
+		// A row without a text field doesn't affect the numbers of new rows.
+		await rows
+			.first()
+			.locator( 'input' )
+			.evaluate( ( input ) => input.remove() );
+		await add.click();
+		await expect( rows ).toHaveCount( 3 );
+
+		// New rows are copies, so there are none without a row to copy.
+		await rows.evaluateAll( ( all ) =>
+			all.forEach( ( row ) => row.remove() )
+		);
+		await add.click();
+		await expect( rows ).toHaveCount( 0 );
+	} );
+
 	test( 'an invalid rule is ignored with a notice', async ( { page } ) => {
 		await page
 			.locator( '.wpau-auto-approve-rule-value' )

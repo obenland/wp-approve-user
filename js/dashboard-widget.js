@@ -82,13 +82,6 @@
 		const template = document.createElement( 'template' );
 		template.innerHTML = html.trim();
 		const newRow = template.content.firstElementChild;
-		if ( ! newRow ) {
-			// Server promised a row but sent markup we can't parse — log so a
-			// regression in render_row()/transition_payload() stays observable.
-			/* eslint-disable-next-line no-console */
-			console.error( 'WPAU dashboard widget', 'invalid next_row markup' );
-			return;
-		}
 		// Skip if the row is already visible (e.g. a concurrent refresh pulled it in).
 		if (
 			list.querySelector(

@@ -44,7 +44,7 @@ npx wp-env run cli --config .wp-env.tests.json \
 
 ### Playwright e2e
 
-`tests/e2e/*.spec.js` drive `http://localhost:8888` (start `npm run start` first); `tests/e2e/multisite/` drives `http://localhost:8890`. `globalSetup` re-enables `users_can_register` via wp-cli, and specs seed users with `npx wp-env run cli wp …`; new specs use the helpers in `tests/e2e/utils.js`. The multisite site has `SCRIPT_DEBUG` off, so its specs run the `.min` scripts. Both sites capture outgoing mail in the `wpau_captured_mail` site option instead of sending it, through the `wpau-mail-capture` mu-plugin fixture. Reports and traces land in `playwright-report/` and `test-results/`, both gitignored and distignored.
+`tests/e2e/*.spec.js` drive `http://localhost:8888` (start `npm run start` first); `tests/e2e/multisite/` drives `http://localhost:8890`. `globalSetup` re-enables `users_can_register` via wp-cli, and specs seed users with `${ process.env.WP_COMMAND } …`, which runs WP-CLI without the request to api.wordpress.org that every `wp-env run` makes; new specs use the helpers in `tests/e2e/utils.js`. The multisite site has `SCRIPT_DEBUG` off, so its specs run the `.min` scripts. Both sites capture outgoing mail in the `wpau_captured_mail` site option instead of sending it, through the `wpau-mail-capture` mu-plugin fixture. Reports and traces land in `playwright-report/` and `test-results/`, both gitignored and distignored.
 
 ```bash
 npm run test:e2e:install   # one-time chromium install
@@ -53,7 +53,7 @@ npm run test:e2e:js-coverage # lists code in js/ that the last test:e2e did not 
 npm run test:e2e:multisite # needs npm run start:multisite
 ```
 
-`js/` has no unit tests; its coverage comes from the single-site specs. CI reports what is missing but doesn’t fail on it, because some guards can’t be reached. A spec only counts when it imports `test` from `tests/e2e/utils.js`. Nothing in the suites may depend on another server: the specs block every host but `localhost`, PHPUnit blocks outgoing requests, and `tests/fixtures/news-feed.php` stores the author’s news feed that the settings page shows.
+`js/` has no unit tests; its coverage comes from the single-site specs. CI fails when they leave any code out. A spec only counts when it imports `test` from `tests/e2e/utils.js`. Nothing in the suites may depend on another server: the specs block every host but `localhost`, PHPUnit blocks outgoing requests, and `tests/fixtures/news-feed.php` stores the author’s news feed that the settings page shows.
 
 ### Visual verification for agents
 

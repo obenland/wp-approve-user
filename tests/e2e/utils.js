@@ -1,7 +1,7 @@
 /**
  * Helpers shared by the Playwright specs.
  */
-const { execFileSync } = require( 'node:child_process' );
+const { execSync } = require( 'node:child_process' );
 const fs = require( 'node:fs' );
 const { test: base, expect } = require( '@playwright/test' );
 
@@ -53,30 +53,23 @@ const test = base.extend( {
 } );
 
 /**
- * Builds helpers that set up and inspect one of the wp-env sites through WP-CLI.
+ * Builds helpers that set up and inspect the site through WP-CLI.
  *
- * @param {string} [config] wp-env config file, when it isn't the default one.
  * @return {Object} Helpers.
  */
-function createCli( config ) {
+function createCli() {
 	/**
 	 * Runs PHP on the site and returns what it echoes.
 	 *
-	 * The code is base64-encoded, so none of the shells in between interpret it.
+	 * The code is base64-encoded, so the shell doesn't interpret it.
 	 *
 	 * @param {string} code PHP code.
 	 * @return {string} Output.
 	 */
 	function php( code ) {
 		const encoded = Buffer.from( code ).toString( 'base64' );
-		return execFileSync(
-			'npx',
-			[
-				'wp-env',
-				...( config ? [ `--config=${ config }` ] : [] ),
-				...[ 'run', 'cli', 'wp', 'eval' ],
-				`eval(base64_decode('${ encoded }'));`,
-			],
+		return execSync(
+			`${ process.env.WP_COMMAND } eval "eval(base64_decode('${ encoded }'));"`,
 			{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
 		)
 			.toString()

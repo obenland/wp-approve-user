@@ -4,7 +4,9 @@
 const { test, expect, createCli, logIn } = require( './utils' );
 
 const cli = createCli();
-const ROWS = Number( cli.php( `echo WPAU_Dashboard_Widget::ROWS;` ) );
+
+/** Users that the widget lists at a time. */
+const ROWS = 5;
 
 test.describe( 'WP Approve User — dashboard widget queue', () => {
 	const users = Array.from(
@@ -268,6 +270,34 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		await expect( error ).toHaveCount( 0 );
 	} );
 
+	test( 'loading more can be retried when the users are missing from the answer', async ( {
+		page,
+	} ) => {
+		const { widget, loadMore } = await reviewWhileSomeoneRegisters( page );
+
+		/*
+		 * Stands in for someone registering between the server's two queries, for the users and for
+		 * their number: the real answer, with only the users taken out.
+		 */
+		await page.route(
+			'**/admin-ajax.php*',
+			async ( route ) => {
+				const response = await route.fetch();
+				const answer = await response.json();
+				answer.data.html = '';
+				await route.fulfill( { response, json: answer } );
+			},
+			{ times: 1 }
+		);
+		await loadMore.click();
+		await expect( widget.getByRole( 'alert' ) ).toHaveText(
+			'Something went wrong. Please try again.'
+		);
+
+		await loadMore.click();
+		await expect( getRow( page, late ) ).toBeVisible();
+	} );
+
 	test( 'loading more says so when nobody is left', async ( { page } ) => {
 		const { widget, loadMore } = await reviewWhileSomeoneRegisters( page );
 		setStatus( late, 'approved' );
@@ -277,5 +307,57 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		await expect(
 			widget.getByRole( 'link', { name: 'View all' } )
 		).toHaveCount( 0 );
+	} );
+
+	test( 'reviewing works when another plugin changes the markup', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto( '/wp-admin/' );
+		const rows = page.locator( '.wpau-pending-row' );
+		const row = getRow( page, users[ 0 ] );
+		const list = page.locator( '#wpau_pending_users .wpau-pending-list' );
+
+		// A next row doesn't belong in anything but a list.
+		await list.evaluate( ( ul ) => {
+			const div = document.createElement( 'div' );
+			div.append( ...ul.children );
+			ul.replaceWith( div );
+		} );
+		await row.getByRole( 'button', { name: 'Approve' } ).click();
+		await expect( rows ).toHaveCount( ROWS - 1 );
+		expect( cli.getStatuses( [ users[ 0 ] ] ) ).toEqual( [ 'approved' ] );
+
+		// Without its row, a button doesn't know whom to approve.
+		const button = getRow( page, users[ 1 ] )
+			.getByRole( 'button', { name: 'Approve' } )
+			.first();
+		const orphan = await button.elementHandle();
+		await orphan.evaluate( ( element ) =>
+			element.closest( '#wpau_pending_users .inside' ).append( element )
+		);
+		await orphan.click();
+		expect( await orphan.isEnabled() ).toBe( true );
+		expect( cli.getStatuses( [ users[ 1 ] ] ) ).toEqual( [ 'pending' ] );
+	} );
+
+	test( 'loading more can be retried outside of its paragraph', async ( {
+		page,
+	} ) => {
+		const { widget, loadMore } = await reviewWhileSomeoneRegisters( page );
+		await loadMore.evaluate( ( button ) => {
+			button.parentNode.after( button );
+			button.previousSibling.remove();
+		} );
+
+		await page.route( '**/admin-ajax.php*', ( route ) => route.abort(), {
+			times: 1,
+		} );
+		await Promise.all( [
+			page.waitForEvent( 'requestfailed' ),
+			loadMore.click(),
+		] );
+		await expect( loadMore ).toBeEnabled();
+		await expect( widget.getByRole( 'alert' ) ).toHaveCount( 0 );
 	} );
 } );

@@ -7,12 +7,9 @@ const SUB_SITE = `${
 }/sub`;
 
 function wp( args ) {
-	return execSync(
-		`npx wp-env --config=.wp-env.multisite.json run cli wp ${ args }`,
-		{
-			stdio: [ 'ignore', 'pipe', 'inherit' ],
-		}
-	)
+	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
+		stdio: [ 'ignore', 'pipe', 'inherit' ],
+	} )
 		.toString()
 		.trim();
 }

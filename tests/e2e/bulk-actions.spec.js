@@ -10,7 +10,7 @@ const { execSync } = require( 'node:child_process' );
 const { test, expect, createCli, logIn } = require( './utils' );
 
 function wp( args ) {
-	return execSync( `npx wp-env run cli wp ${ args }`, {
+	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
 		stdio: [ 'ignore', 'pipe', 'inherit' ],
 	} )
 		.toString()
