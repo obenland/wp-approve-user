@@ -4,7 +4,7 @@ Guidance for coding agents working in this repository. `CLAUDE.md` imports this 
 
 ## Overview
 
-WP Approve User is a WordPress plugin that gates new user registrations behind an admin approval step. Unapproved users cannot log in (password or Application Password), and the plugin adds approve/unapprove row and bulk actions to the users list, a pending-approvals dashboard widget, rule-based auto-approval, and WP Abilities for MCP clients. The plugin is published on wordpress.org; the `trunk` branch is the release source. Pushing a tag releases the code through `.github/workflows/deploy.yml`. Merging a `README.md` or `.wordpress-org/` change to `trunk` publishes it to wordpress.org right away through `.github/workflows/push-asset-readme-update.yml`, unless the `Stable tag` has no release there yet.
+WP Approve User is a WordPress plugin that gates new user registrations behind an admin approval step. Unapproved users cannot log in (password or Application Password), and the plugin adds approve/unapprove row and bulk actions to the users list, a pending-approvals dashboard widget, rule-based auto-approval, and WP Abilities for MCP clients. The plugin is published on wordpress.org; the `trunk` branch is the release source. Pushing a tag releases the code through `.github/workflows/deploy.yml`. Merging a `Tested up to` or `.wordpress-org/` change to `trunk` publishes it to wordpress.org right away through `.github/workflows/push-asset-readme-update.yml`, unless the `Stable tag` has no release there yet. Other `README.md` changes go out with the next release.
 
 ## Commands
 
@@ -114,5 +114,5 @@ The PHPUnit, coverage and Playwright checks are required on `trunk`, but skip th
 - **`wpau_` prefix** for new global functions and hooks. The settings option, user meta keys and textdomain use `wp-approve-user`.
 - Public actions: `wpau_approve`, `wpau_unapprove`. Public filters: `wpau_default_options`, `wpau_update_message_handler`, `wpau_message_placeholders`, `wpau_auto_approve_rules`. Document new hooks in `README.md`; don’t rename without a deprecation path.
 - **No JS/CSS build step.** Each file in `js/` and `css/` has a hand-maintained `.min` sibling. Classes enqueue the `.min` variant unless `SCRIPT_DEBUG` is on, so update the minified file in the same commit as the source.
-- `README.md` is the wordpress.org readme (changelog, upgrade notice, hook docs). Bump the version in the plugin header, `Stable tag`, and `package.json` together with the changelog and upgrade notice, only in the PR that prepares a release. A changelog entry merged earlier goes live on the current version’s page. `Tested up to` is bumped by a weekly workflow.
+- `README.md` is the wordpress.org readme (changelog, upgrade notice, hook docs). Bump the version in the plugin header, `Stable tag`, and `package.json` together with the changelog and upgrade notice, only in the PR that prepares a release. `Tested up to` is bumped by a weekly workflow.
 - `.distignore` controls what ships to wordpress.org — add new dev-only files there (`AGENTS.md`, `CLAUDE.md`, `tests/`, `scripts/` are already excluded).
