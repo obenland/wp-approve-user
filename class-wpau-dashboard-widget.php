@@ -156,8 +156,10 @@ class WPAU_Dashboard_Widget {
 		}
 		echo '</ul>';
 
+		// The script shows the link once more people are waiting than the widget lists.
 		printf(
-			'<p class="wpau-widget-footer"><a href="%1$s">%2$s</a></p>',
+			'<p class="wpau-widget-footer"%1$s><a href="%2$s">%3$s</a></p>',
+			$pending_count <= self::ROWS ? ' hidden' : '',
 			esc_url( $pending_url ),
 			esc_html( $this->view_all_label( $pending_count ) )
 		);

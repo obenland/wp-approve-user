@@ -105,17 +105,8 @@
 
 	function updateFooter( data ) {
 		const footer = widget.querySelector( '.wpau-widget-footer' );
-		if ( ! footer ) {
-			return;
-		}
-		if ( data.pending_count <= 0 ) {
-			footer.parentNode.removeChild( footer );
-			return;
-		}
-		const link = footer.querySelector( 'a' );
-		if ( link ) {
-			link.textContent = data.pending_label;
-		}
+		footer.hidden = data.pending_count <= i18n.rows;
+		footer.querySelector( 'a' ).textContent = data.pending_label;
 	}
 
 	function showError( row, message, action ) {

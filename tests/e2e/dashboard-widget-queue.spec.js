@@ -60,9 +60,9 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 			await row.locator( '[data-wpau-action="approve"]' ).click();
 			await expect( row ).toHaveCount( 0 );
 			await expect( rows ).toHaveCount( Math.min( left, ROWS ) );
+			await expect( footer ).toBeVisible( { visible: left > ROWS } );
 		}
 
-		await expect( footer ).toHaveCount( 0 );
 		await expect( widget ).toContainText( 'No users awaiting approval.' );
 		expect( cli.getStatuses( users ) ).toEqual(
 			users.map( () => 'approved' )
@@ -196,7 +196,7 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 			await expect( row ).toHaveCount( 0 );
 			await expect(
 				page.locator( '#wpau_pending_users .wpau-widget-footer' )
-			).toHaveCount( 0 );
+			).toBeHidden();
 		}
 		expect( cli.getStatuses( users ) ).toEqual(
 			users.map( () => 'approved' )
