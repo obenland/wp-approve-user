@@ -44,7 +44,6 @@ class WPAU_Dashboard_Widget {
 
 		add_action( 'wp_ajax_wpau_dashboard_approve', array( $this, 'ajax_approve' ) );
 		add_action( 'wp_ajax_wpau_dashboard_unapprove', array( $this, 'ajax_unapprove' ) );
-		add_action( 'wp_ajax_wpau_dashboard_refresh', array( $this, 'ajax_refresh' ) );
 	}
 
 	/**
@@ -112,12 +111,11 @@ class WPAU_Dashboard_Widget {
 			'wp_approve_user_dashboard',
 			array(
 				'ajaxurl'         => is_network_admin() ? admin_url( 'admin-ajax.php?wpau_network=1' ) : admin_url( 'admin-ajax.php' ),
-				'refreshNonce'    => wp_create_nonce( 'wpau-dashboard-refresh' ),
+				'rows'            => self::ROWS,
 				'errorGeneric'    => __( 'Something went wrong. Please try again.', 'wp-approve-user' ),
 				'errorPermission' => __( 'You no longer have permission to do that.', 'wp-approve-user' ),
 				'retryLabel'      => __( 'Try again', 'wp-approve-user' ),
 				'emptyMessage'    => __( 'No users awaiting approval.', 'wp-approve-user' ),
-				'refreshLabel'    => __( 'Load more', 'wp-approve-user' ),
 			)
 		);
 	}
@@ -152,7 +150,7 @@ class WPAU_Dashboard_Widget {
 
 		$users = $this->get_pending_users( self::ROWS );
 
-		echo '<ul class="wpau-pending-list" data-wpau-container>';
+		echo '<ul class="wpau-pending-list">';
 		foreach ( $users as $user ) {
 			echo $this->render_row( $user ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render_row escapes internally.
 		}
@@ -181,8 +179,11 @@ class WPAU_Dashboard_Widget {
 			'meta_key'   => 'wp-approve-user', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			'meta_value' => 'pending', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 			'number'     => (int) $limit,
-			'orderby'    => 'registered',
-			'order'      => 'DESC',
+			// The ID keeps the order the same on each request when users registered in the same second.
+			'orderby'    => array(
+				'registered' => 'DESC',
+				'ID'         => 'DESC',
+			),
 			'blog_id'    => $this->get_scope_blog_id(),
 		);
 
@@ -227,7 +228,7 @@ class WPAU_Dashboard_Widget {
 	 * Renders a single pending-user row as an HTML string.
 	 *
 	 * Returns the markup rather than echoing so the same helper backs the
-	 * initial render and the AJAX refresh response.
+	 * initial render and the AJAX responses.
 	 *
 	 * @since 13
 	 *
@@ -369,9 +370,8 @@ class WPAU_Dashboard_Widget {
 	/**
 	 * Builds the JSON payload shared by approve and unapprove success responses.
 	 *
-	 * Also fetches the next off-screen pending user (if any) so the client can
-	 * refill its row slot without a second request — keeping the widget at
-	 * ROWS visible users as the admin works through the queue.
+	 * Also renders the users at the top of the queue, so the client can refill its
+	 * list to ROWS users without a second request as the admin works through it.
 	 *
 	 * @since 13
 	 * @access protected
@@ -384,15 +384,10 @@ class WPAU_Dashboard_Widget {
 	protected function transition_payload( $user_id, $stale ) {
 		$count = $this->get_pending_count();
 
-		/*
-		 * After the transition, the pending list has shifted — the user that
-		 * was at post-index ROWS-1 is the one the client hasn't seen yet but
-		 * needs to display to refill to ROWS. Ask for exactly that user.
-		 */
-		$next_row = '';
-		$next     = $this->get_pending_users_slice( self::ROWS - 1, 1 );
-		if ( ! empty( $next ) ) {
-			$next_row = $this->render_row( $next[0] );
+		// The client skips users it already lists or has reviewed, so send enough to fill its list anyway.
+		$next_rows = '';
+		foreach ( $this->get_pending_users( 2 * self::ROWS ) as $user ) {
+			$next_rows .= $this->render_row( $user );
 		}
 
 		return array(
@@ -400,69 +395,7 @@ class WPAU_Dashboard_Widget {
 			'stale'         => $stale,
 			'pending_count' => $count,
 			'pending_label' => $count > 0 ? $this->view_all_label( $count ) : '',
-			'next_row'      => $next_row,
-		);
-	}
-
-	/**
-	 * Returns a specific slice of the pending-user query.
-	 *
-	 * Thin wrapper around WP_User_Query used to fetch a single off-screen row
-	 * for `transition_payload()`; kept separate from `get_pending_users()` so
-	 * the offset-aware query args don't bleed into the main render path.
-	 *
-	 * @since 13
-	 * @access protected
-	 *
-	 * @param int $offset Zero-based offset into the pending list.
-	 * @param int $limit  Maximum number of users to return.
-	 * @return WP_User[]
-	 */
-	protected function get_pending_users_slice( $offset, $limit ) {
-		$args = array(
-			'meta_key'   => 'wp-approve-user', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-			'meta_value' => 'pending', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-			'number'     => (int) $limit,
-			'offset'     => (int) $offset,
-			'orderby'    => 'registered',
-			'order'      => 'DESC',
-			'blog_id'    => $this->get_scope_blog_id(),
-		);
-
-		$query = new WP_User_Query( $args );
-		return $query->get_results();
-	}
-
-	/**
-	 * AJAX handler: returns the next batch of pending-user rows as HTML.
-	 *
-	 * Called when the visible list has emptied but the server reports more
-	 * pending users remain. Returns an empty `html` string when no users are
-	 * left so the client can render the empty state.
-	 *
-	 * @since 13
-	 */
-	public function ajax_refresh() {
-		check_ajax_referer( 'wpau-dashboard-refresh', 'nonce' );
-
-		if ( ! current_user_can( 'promote_users' ) ) {
-			wp_send_json_error( array( 'code' => 'cap' ), 403 );
-		}
-
-		$users = $this->get_pending_users( self::ROWS );
-
-		$html = '';
-		foreach ( $users as $user ) {
-			$html .= $this->render_row( $user );
-		}
-
-		$count = $this->get_pending_count();
-		wp_send_json_success(
-			array(
-				'html'          => $html,
-				'pending_count' => $count,
-				'pending_label' => $count > 0 ? $this->view_all_label( $count ) : '',
-			)
+			'next_rows'     => $next_rows,
 		);
 	}
 

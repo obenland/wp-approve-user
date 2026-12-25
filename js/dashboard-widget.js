@@ -8,6 +8,9 @@
 
 	const i18n = window.wp_approve_user_dashboard || {};
 
+	// Responses can arrive out of order, and an older one still has these users as pending.
+	const reviewed = new Set();
+
 	widget.addEventListener( 'click', function ( event ) {
 		const button = event.target.closest( '[data-wpau-action]' );
 		if ( ! button || ! widget.contains( button ) ) {
@@ -65,32 +68,39 @@
 		row.classList.add( 'is-removing' );
 		window.setTimeout( function () {
 			list.removeChild( row );
-			appendNextRow( list, data.next_row );
+			reviewed.add( row.dataset.userId );
+			refill( list, data.next_rows );
 			updateFooter( data );
-			maybeOfferRefresh( data.pending_count );
 		}, 200 );
 	}
 
-	function appendNextRow( list, html ) {
-		// Empty html is the documented "queue drained" signal — silent return.
-		if ( ! html ) {
-			return;
-		}
-		if ( ! list || list.tagName !== 'UL' ) {
-			return;
-		}
+	/**
+	 * Fills the list up with the next users, or says that nobody is waiting.
+	 *
+	 * @param {HTMLElement} list List of pending users.
+	 * @param {string}      html Rows of the next users.
+	 */
+	function refill( list, html ) {
 		const template = document.createElement( 'template' );
-		template.innerHTML = html.trim();
-		const newRow = template.content.firstElementChild;
-		// Skip if the row is already visible (e.g. a concurrent refresh pulled it in).
-		if (
-			list.querySelector(
-				'[data-user-id="' + newRow.dataset.userId + '"]'
-			)
-		) {
-			return;
+		template.innerHTML = html;
+
+		for ( const row of Array.from( template.content.children ) ) {
+			const { userId } = row.dataset;
+			if (
+				list.children.length < i18n.rows &&
+				! reviewed.has( userId ) &&
+				! list.querySelector( '[data-user-id="' + userId + '"]' )
+			) {
+				list.appendChild( row );
+			}
 		}
-		list.appendChild( newRow );
+
+		if ( ! list.children.length ) {
+			const empty = document.createElement( 'p' );
+			empty.className = 'wpau-widget-empty';
+			empty.textContent = i18n.emptyMessage;
+			list.replaceWith( empty );
+		}
 	}
 
 	function updateFooter( data ) {
@@ -105,103 +115,6 @@
 		const link = footer.querySelector( 'a' );
 		if ( link ) {
 			link.textContent = data.pending_label;
-		}
-	}
-
-	function maybeOfferRefresh( pendingCount ) {
-		const list = widget.querySelector( '[data-wpau-container]' );
-		if ( ! list || list.children.length > 0 ) {
-			return;
-		}
-
-		if ( pendingCount <= 0 ) {
-			const empty = document.createElement( 'p' );
-			empty.className = 'wpau-widget-empty';
-			empty.textContent = i18n.emptyMessage;
-			list.parentNode.replaceChild( empty, list );
-			return;
-		}
-
-		const wrap = document.createElement( 'p' );
-		wrap.className = 'wpau-widget-refresh';
-		const btn = document.createElement( 'button' );
-		btn.type = 'button';
-		btn.className = 'button button-secondary';
-		btn.textContent = i18n.refreshLabel;
-		btn.addEventListener( 'click', refresh );
-		wrap.appendChild( btn );
-		list.parentNode.replaceChild( wrap, list );
-	}
-
-	function refresh( event ) {
-		const btn = event.currentTarget;
-		btn.disabled = true;
-		clearRefreshError( btn );
-
-		postForm( i18n.ajaxurl, {
-			action: 'wpau_dashboard_refresh',
-			nonce: i18n.refreshNonce,
-		} )
-			.then( function ( response ) {
-				if ( ! response || ! response.success ) {
-					btn.disabled = false;
-					showRefreshError( btn );
-					return;
-				}
-				if ( response.data.pending_count > 0 && ! response.data.html ) {
-					// Server says users are pending but handed back no rows —
-					// that's a backend inconsistency, not a "drained" signal.
-					// Keep the refresh button so the admin can try again.
-					/* eslint-disable-next-line no-console */
-					console.error(
-						'WPAU dashboard widget',
-						'empty html with pending_count > 0'
-					);
-					btn.disabled = false;
-					showRefreshError( btn );
-					return;
-				}
-
-				let replacement;
-				if ( response.data.pending_count <= 0 ) {
-					replacement = document.createElement( 'p' );
-					replacement.className = 'wpau-widget-empty';
-					replacement.textContent = i18n.emptyMessage;
-				} else {
-					replacement = document.createElement( 'ul' );
-					replacement.className = 'wpau-pending-list';
-					replacement.setAttribute( 'data-wpau-container', '' );
-					replacement.innerHTML = response.data.html;
-				}
-				const wrap = btn.closest( '.wpau-widget-refresh' );
-				wrap.parentNode.replaceChild( replacement, wrap );
-				updateFooter( response.data );
-			} )
-			.catch( function ( error ) {
-				/* eslint-disable-next-line no-console */
-				console.error( 'WPAU dashboard widget', error );
-				btn.disabled = false;
-				showRefreshError( btn );
-			} );
-	}
-
-	function showRefreshError( btn ) {
-		const wrap = btn.closest( '.wpau-widget-refresh' );
-		if ( ! wrap || wrap.querySelector( '.wpau-widget-error' ) ) {
-			return;
-		}
-		const notice = document.createElement( 'div' );
-		notice.className = 'notice notice-error inline wpau-widget-error';
-		notice.setAttribute( 'role', 'alert' );
-		notice.textContent = i18n.errorGeneric;
-		wrap.appendChild( notice );
-	}
-
-	function clearRefreshError( btn ) {
-		const wrap = btn.closest( '.wpau-widget-refresh' );
-		const existing = wrap && wrap.querySelector( '.wpau-widget-error' );
-		if ( existing ) {
-			existing.parentNode.removeChild( existing );
 		}
 	}
 
