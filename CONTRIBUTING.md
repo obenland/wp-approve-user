@@ -7,7 +7,7 @@ For architecture notes (the `users_can_register` gate, the three-state approval 
 ## Prerequisites
 
 - Docker (for `wp-env`)
-- Node.js 24+
+- Node.js 26+
 - Composer 2.x / PHP 8.x on the host (for local `vendor/bin/phpcs`; CI uses PHP 8.4)
 
 ## Setup

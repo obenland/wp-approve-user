@@ -8,7 +8,7 @@ WP Approve User is a WordPress plugin that gates new user registrations behind a
 
 ## Commands
 
-Use Node 22 (`.nvmrc`). Node 24 breaks `wp-env start` and the `patch-package` postinstall step. `npm ci` warns that `package.json` wants Node 24 and that the `wp-env` patch is for an older version; both warnings are harmless.
+Use Node 26 (`.nvmrc`). `npm ci` warns that the `wp-env` patch is for an older version; that is harmless.
 
 Three `@wordpress/env` configs exist, each with its own containers and port. All three enable `users_can_register` in an `afterStart` hook — while it is off, new users are approved right away and the plugin asks to turn registration on.
 
