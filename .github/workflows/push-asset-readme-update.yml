@@ -17,28 +17,39 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Check that the stable tag is released
-              id: stable
+                  # The step below checks whether this push changed the assets.
+                  fetch-depth: 0
+            - name: Put “Tested up to” into the published readme
+              id: readme
               shell: bash
+              env:
+                  BEFORE: ${{ github.event.before }}
               run: |
                   set -euo pipefail
-                  tag=$(grep -m 1 -oE '^Stable tag:[[:space:]]+[^[:space:]]+' README.md | awk '{print $NF}')
-                  status=$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 30 --max-time 60 --retry 3 --retry-delay 2 "https://plugins.svn.wordpress.org/wp-approve-user/tags/$tag/README.md")
-                  case "$status" in
-                      200)
-                          echo "released=true" >> "$GITHUB_OUTPUT"
-                          ;;
-                      404)
-                          # deploy.yml publishes the readme and assets along with the code once the version is tagged.
-                          echo "::notice::Version $tag is not on WordPress.org yet, so the readme and assets were not synced."
-                          ;;
-                      *)
-                          echo "Unexpected response for tag '$tag': HTTP $status" >&2
-                          exit 1
-                          ;;
-                  esac
+                  header() { sed -nE "/^$1:/{s/^$1:[[:space:]]*//;s/[[:space:]]+$//;p;q;}" "$2"; }
+                  published="$RUNNER_TEMP/README.md"
+                  curl -fsSL --connect-timeout 30 --max-time 60 --retry 3 --retry-delay 2 -o "$published" "https://plugins.svn.wordpress.org/${GITHUB_REPOSITORY#*/}/trunk/README.md"
+
+                  stable=$(header 'Stable tag' README.md)
+                  tested=$(header 'Tested up to' README.md)
+                  # From here on, README.md is the published readme. Other changes to it wait for the next release.
+                  sed -E "s/^(Tested up to:[[:space:]]+).*/\1$tested/" "$published" > README.md
+                  if [ -z "$stable" ] || [ -z "$tested" ] || [ "$(header 'Tested up to' README.md)" != "$tested" ]; then
+                      echo "Could not set 'Tested up to: $tested' in the published readme for 'Stable tag: $stable'" >&2
+                      exit 1
+                  fi
+
+                  # Stay out of the way of a release, or this could put the old readme over the one it publishes.
+                  if [ "$(header 'Stable tag' README.md)" != "$stable" ]; then
+                      echo "::notice::Version $stable is not on WordPress.org yet. Its release sends the readme and assets."
+                      exit 0
+                  fi
+
+                  if ! cmp -s "$published" README.md || ! git diff --quiet "$BEFORE" HEAD -- .wordpress-org; then
+                      echo "sync=true" >> "$GITHUB_OUTPUT"
+                  fi
             - name: WordPress.org plugin asset/readme update
-              if: steps.stable.outputs.released == 'true'
+              if: steps.readme.outputs.sync == 'true'
               uses: 10up/action-wordpress-plugin-asset-update@2480306f6f693672726d08b5917ea114cb2825f7 # 2.2.0
               env:
                   SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
