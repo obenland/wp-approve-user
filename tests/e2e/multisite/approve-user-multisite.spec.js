@@ -2,6 +2,10 @@ const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
 const { logIn } = require( '../utils' );
 
+const SUB_SITE = `${
+	new URL( process.env.WP_BASE_URL || 'http://localhost:8890' ).host
+}/sub`;
+
 function wp( args ) {
 	return execSync(
 		`npx wp-env --config=.wp-env.multisite.json run cli wp ${ args }`,
@@ -185,9 +189,9 @@ test.describe.serial( 'WP Approve User multisite — per-site row action', () =>
 		wp(
 			`user create ${ siteUser } ${ siteUser }@example.test --role=subscriber --user_pass=${ password } --porcelain`
 		);
-		wp( `user set-role ${ siteUser } subscriber --url=localhost:8890/sub` );
+		wp( `user set-role ${ siteUser } subscriber --url=${ SUB_SITE }` );
 		wp(
-			`user meta update ${ siteUser } wp-approve-user pending --url=localhost:8890/sub`
+			`user meta update ${ siteUser } wp-approve-user pending --url=${ SUB_SITE }`
 		);
 	} );
 
@@ -223,7 +227,7 @@ test.describe.serial( 'WP Approve User multisite — per-site row action', () =>
 		// the meta is updated, so we don't assert on the success notice
 		// here. The meta change is the load-bearing assertion.
 		const meta = wp(
-			`user meta get ${ siteUser } wp-approve-user --skip-plugins --url=localhost:8890/sub`
+			`user meta get ${ siteUser } wp-approve-user --skip-plugins --url=${ SUB_SITE }`
 		);
 		expect( meta ).toBe( 'approved' );
 	} );

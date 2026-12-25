@@ -27,18 +27,8 @@ test.describe.serial( 'Abilities API', () => {
 	const username = `wpau-abilities-${ Date.now() }`;
 	const password = 'Correct-Horse-Battery-Staple-1';
 	let userId = 0;
-	let abilitiesAvailable = true;
 
-	test.beforeAll( async ( { request } ) => {
-		// Detect whether the Abilities API REST namespace is exposed. Older WP (< 6.9) returns 404.
-		const response = await request.get(
-			'/wp-json/wp-abilities/v1/abilities'
-		);
-		if ( response.status() === 404 ) {
-			abilitiesAvailable = false;
-			return;
-		}
-
+	test.beforeAll( () => {
 		userId = Number(
 			wp(
 				`user create ${ username } ${ username }@example.test --role=subscriber --user_pass=${ password } --porcelain`
@@ -48,18 +38,10 @@ test.describe.serial( 'Abilities API', () => {
 	} );
 
 	test.afterAll( () => {
-		if ( ! abilitiesAvailable || ! userId ) {
-			return;
-		}
 		wp( `user delete ${ username } --yes` );
 	} );
 
 	test( 'approve ability flips user meta to approved', async ( { page } ) => {
-		test.skip(
-			! abilitiesAvailable,
-			'Abilities API REST route is not registered on this WordPress version.'
-		);
-
 		await logIn( page, 'admin', 'password' );
 		const nonce = await fetchRestNonce( page );
 
@@ -104,11 +86,6 @@ test.describe.serial( 'Abilities API', () => {
 		page,
 		browser,
 	} ) => {
-		test.skip(
-			! abilitiesAvailable,
-			'Abilities API REST route is not registered on this WordPress version.'
-		);
-
 		const run = async ( targetPage ) => {
 			const nonce = await fetchRestNonce( targetPage );
 			return targetPage.evaluate(

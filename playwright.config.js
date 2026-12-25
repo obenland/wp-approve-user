@@ -7,15 +7,20 @@ module.exports = defineConfig( {
 	testIgnore: '**/multisite/**',
 	fullyParallel: false,
 	forbidOnly: !! process.env.CI,
-	retries: process.env.CI ? 1 : 0,
 	workers: 1,
 	reporter: process.env.CI
 		? [ [ 'github' ], [ 'html', { open: 'never' } ] ]
 		: 'list',
 	use: {
 		baseURL,
-		trace: 'on-first-retry',
+		trace: 'retain-on-failure',
 		screenshot: 'only-on-failure',
+		launchOptions: {
+			// Avatars and the donation button must not make a test wait for another server.
+			args: [
+				'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost',
+			],
+		},
 	},
 	globalSetup: require.resolve( './tests/e2e/global-setup.js' ),
 	projects: [

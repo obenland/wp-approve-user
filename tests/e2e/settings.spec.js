@@ -85,6 +85,45 @@ test.describe( 'WP Approve User — settings page rendering', () => {
 	} );
 } );
 
+test.describe( 'WP Approve User — support the author', () => {
+	test( 'the Plugins screen links to the donation page', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto( '/wp-admin/plugins.php' );
+		await expect(
+			page
+				.getByRole( 'row', { name: /WP Approve User/ } )
+				.getByRole( 'link', { name: 'Donate' } )
+		).toHaveAttribute(
+			'href',
+			/^https:\/\/www\.paypal\.com\/.*hosted_button_id=G65Y5CM3HVRNY/
+		);
+	} );
+
+	test( 'the settings page has a donation box and the latest news', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto( SETTINGS_URL );
+
+		await expect(
+			page.getByRole( 'heading', { name: 'Help spread the word!' } )
+		).toBeVisible();
+		await expect( page.locator( '#side-info-column' ) ).toContainText(
+			'All donations are used to improve WP Approve User'
+		);
+
+		// The global setup stores this post.
+		await expect(
+			page.getByRole( 'heading', { name: 'News from Konstantin' } )
+		).toBeVisible();
+		await expect(
+			page.getByRole( 'link', { name: 'Test post' } )
+		).toHaveAttribute( 'href', /^https:\/\/example\.org\/post\/#utm_/ );
+	} );
+} );
+
 test.describe.serial( 'WP Approve User — settings persistence', () => {
 	let original = null;
 

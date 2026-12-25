@@ -2,9 +2,27 @@
  * Helpers shared by the Playwright specs.
  */
 const { execFileSync } = require( 'node:child_process' );
-const { expect } = require( '@playwright/test' );
+const fs = require( 'node:fs' );
+const { test: base, expect } = require( '@playwright/test' );
 
 const PASSWORD = 'Correct-Horse-Battery-Staple-1';
+
+/** Test function that records which code of the plugin's scripts ran, for js-coverage.js. */
+const test = base.extend( {
+	page: async ( { page }, runTest, testInfo ) => {
+		await page.coverage.startJSCoverage( { resetOnNavigation: false } );
+		await runTest( page );
+		const scripts = await page.coverage.stopJSCoverage();
+		fs.writeFileSync(
+			testInfo.outputPath( 'js-coverage.json' ),
+			JSON.stringify(
+				scripts.filter( ( { url } ) =>
+					url.includes( '/plugins/wp-approve-user/js/' )
+				)
+			)
+		);
+	},
+} );
 
 /**
  * Builds helpers that set up and inspect one of the wp-env sites through WP-CLI.
@@ -44,6 +62,14 @@ function createCli( config ) {
 
 	return {
 		php,
+
+		/** Stores the news that the settings page shows, so no test waits for the live feed. */
+		storeNews() {
+			php( `
+				require_once WP_PLUGIN_DIR . '/wp-approve-user/tests/fixtures/news-feed.php';
+				wpau_store_news_feed( '<item><title>Test post</title><link>https://example.org/post/#more</link></item>' );
+			` );
+		},
 
 		/**
 		 * Creates subscribers.
@@ -199,6 +225,8 @@ async function clickRowAction( page, username, selector ) {
 }
 
 module.exports = {
+	test,
+	expect,
 	PASSWORD,
 	createCli,
 	logIn,

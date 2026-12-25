@@ -14,9 +14,8 @@
  * The dismissal is recorded in per-user meta, so the spec resets that meta
  * before and after to stay independent of run order.
  */
-const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -92,5 +91,49 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 			await page.goto( SETTINGS_URL );
 			await expect( hint ).toHaveCount( 0, { timeout: 500 } );
 		} ).toPass();
+	} );
+
+	test( 'dismissing also works in browsers that block beacons', async ( {
+		page,
+	} ) => {
+		resetDismissal();
+		await page.addInitScript( () => {
+			delete window.Navigator.prototype.sendBeacon;
+		} );
+		const errors = [];
+		page.on( 'pageerror', ( error ) => errors.push( error.message ) );
+
+		await logIn( page, 'admin', 'password' );
+		await page.goto( SETTINGS_URL );
+		const hint = page.locator( '.wpau-from-address-hint' );
+		const isDismissal = ( request ) =>
+			request.url().includes( 'wpau_dismiss_from_address_hint' );
+
+		// Clicking the text dismisses nothing.
+		await hint.getByText( 'To send approval emails' ).click( {
+			position: { x: 1, y: 1 },
+		} );
+		await expect( hint ).toBeVisible();
+
+		// When the request fails, the hint comes back.
+		await page.route(
+			'**wpau_dismiss_from_address_hint**',
+			( route ) => route.abort(),
+			{ times: 1 }
+		);
+		await Promise.all( [
+			page.waitForEvent( 'requestfailed', isDismissal ),
+			hint.getByRole( 'button', { name: /Dismiss/ } ).click(),
+		] );
+		await page.reload();
+		await expect( hint ).toBeVisible();
+		expect( errors ).toEqual( [] );
+
+		await Promise.all( [
+			page.waitForEvent( 'requestfinished', isDismissal ),
+			hint.getByRole( 'button', { name: /Dismiss/ } ).click(),
+		] );
+		await page.reload();
+		await expect( hint ).toHaveCount( 0 );
 	} );
 } );

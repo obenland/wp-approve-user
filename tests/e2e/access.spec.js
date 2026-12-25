@@ -54,6 +54,22 @@ test.describe( 'WP Approve User — access', () => {
 		}
 	} );
 
+	test( 'the site admin is never locked out', async ( { page } ) => {
+		const [ status ] = cli.getStatuses( [ 'admin' ] );
+		const setStatus = ( value ) =>
+			cli.php(
+				`update_user_meta( get_user_by( 'login', 'admin' )->ID, 'wp-approve-user', '${ value }' );`
+			);
+
+		setStatus( 'unapproved' );
+		try {
+			await logIn( page, 'admin', 'password' );
+			await expect( page ).toHaveURL( /\/wp-admin\// );
+		} finally {
+			setStatus( status || 'approved' );
+		}
+	} );
+
 	test( 'unapproving a user ends their session', async ( {
 		page,
 		browser,

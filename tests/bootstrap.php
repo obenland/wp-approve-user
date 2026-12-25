@@ -7,6 +7,9 @@
 
 define( 'TESTS_PLUGIN_DIR', dirname( __DIR__ ) );
 
+// No test may depend on another server.
+define( 'WP_HTTP_BLOCK_EXTERNAL', true );
+
 // Determine correct location for plugins directory to use.
 if ( false !== getenv( 'WP_PLUGIN_DIR' ) ) {
 	define( 'WP_PLUGIN_DIR', getenv( 'WP_PLUGIN_DIR' ) );

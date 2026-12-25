@@ -183,6 +183,31 @@ test.describe( 'WP Approve User multisite — users', () => {
 		await expect( page.locator( '#the-list' ) ).toContainText( siteUser );
 	} );
 
+	test( 'bulk actions on the Users tab of a site stay on that site', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto(
+			`/wp-admin/network/site-users.php?id=${ SUB_ID }&role=subscriber`
+		);
+		await page
+			.getByRole( 'checkbox', { name: `Select ${ siteUser }` } )
+			.check();
+		await page
+			.locator( '#bulk-action-selector-top' )
+			.selectOption( { label: 'Approve' } );
+		await page.locator( '#doaction' ).click();
+
+		await expect( page ).toHaveURL( new RegExp( `id=${ SUB_ID }\\b` ) );
+		await expect(
+			page.locator( '#setting-error-wpau-approved' )
+		).toContainText( '1 User approved.' );
+		expect( cli.getStatuses( [ siteUser, approve ] ) ).toEqual( [
+			'approved',
+			'pending',
+		] );
+	} );
+
 	test( 'unapproving on the network Users screen blocks the login', async ( {
 		page,
 		browser,
@@ -230,6 +255,29 @@ test.describe( 'WP Approve User multisite — users', () => {
 				.getMails( `${ reject }@example.test` )
 				.map( ( mail ) => mail.message )
 		).toEqual( [ `Sorry ${ reject }` ] );
+	} );
+} );
+
+test.describe( 'WP Approve User multisite — closed registration', () => {
+	test.beforeAll( () =>
+		cli.php( `update_site_option( 'registration', 'none' );` )
+	);
+	test.afterAll( () =>
+		cli.php( `update_site_option( 'registration', 'user' );` )
+	);
+
+	test( 'super admins are asked to open registration for the network', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto( '/wp-admin/network/' );
+		await page
+			.getByRole( 'link', { name: 'enable user registrations' } )
+			.click();
+		await expect( page ).toHaveURL( /\/network\/settings\.php$/ );
+		await expect(
+			page.getByRole( 'radio', { name: 'Registration is disabled' } )
+		).toBeChecked();
 	} );
 } );
 

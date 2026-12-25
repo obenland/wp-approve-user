@@ -6,9 +6,8 @@
  * "stay on the role view if there are remaining users, otherwise return to All
  * Users" behaviour from has_remaining_users().
  */
-const { test, expect } = require( '@playwright/test' );
 const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, createCli, logIn } = require( './utils' );
 
 function wp( args ) {
 	return execSync( `npx wp-env run cli wp ${ args }`, {
@@ -183,5 +182,46 @@ test.describe
 		expect(
 			wp( `user meta get ${ userB } wp-approve-user --skip-plugins` )
 		).toBe( 'unapproved' );
+	} );
+} );
+
+test.describe( 'WP Approve User — bulk actions, the site admin and role views', () => {
+	const cli = createCli();
+	const user = `wpau-bulk-s-${ Date.now() }`;
+
+	test.beforeAll( () => cli.createUsers( { [ user ]: 'approved' } ) );
+	test.afterAll( () => cli.deleteUsers( [ user ] ) );
+
+	test( 'the menu below the list works, skips the site admin and keeps the role view', async ( {
+		page,
+	} ) => {
+		const checkbox = ( name ) =>
+			page.getByRole( 'checkbox', { name: `Select ${ name }` } );
+		const adminStatus = cli.getStatuses( [ 'admin' ] );
+		await logIn( page, 'admin', 'password' );
+
+		await page.goto( '/wp-admin/users.php' );
+		await checkbox( 'admin' ).check();
+		await checkbox( user ).check();
+		await page
+			.locator( '#bulk-action-selector-bottom' )
+			.selectOption( { label: 'Unapprove' } );
+		await page.locator( '#doaction2' ).click();
+		await expect(
+			page.locator( '#setting-error-wpau-unapproved' )
+		).toContainText( '1 User unapproved.' );
+		expect( cli.getStatuses( [ user, 'admin' ] ) ).toEqual( [
+			'unapproved',
+			...adminStatus,
+		] );
+
+		await page.goto( '/wp-admin/users.php?role=subscriber' );
+		await checkbox( user ).check();
+		await page
+			.locator( '#bulk-action-selector-top' )
+			.selectOption( { label: 'Approve' } );
+		await page.locator( '#doaction' ).click();
+		await expect( page ).toHaveURL( /role=subscriber/ );
+		expect( cli.getStatuses( [ user ] ) ).toEqual( [ 'approved' ] );
 	} );
 } );

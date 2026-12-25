@@ -1,4 +1,5 @@
 const { execSync } = require( 'node:child_process' );
+const { createCli } = require( '../utils' );
 
 function wp( args ) {
 	return execSync(
@@ -31,6 +32,8 @@ module.exports = async function globalSetup() {
 	} catch {
 		// Already network-active.
 	}
+
+	createCli( '.wp-env.multisite.json' ).storeNews();
 
 	// Reset the captured-mail bucket from any previous run.
 	wp( "site option update wpau_captured_mail '[]' --format=json" );

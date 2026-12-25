@@ -1,8 +1,7 @@
 /**
  * Editing auto-approval rules on the settings page, and what the first save stores.
  */
-const { test, expect } = require( '@playwright/test' );
-const { createCli, logIn } = require( './utils' );
+const { test, expect, createCli, logIn } = require( './utils' );
 
 const cli = createCli();
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
