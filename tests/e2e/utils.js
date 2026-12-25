@@ -7,50 +7,103 @@ const { test: base, expect } = require( '@playwright/test' );
 
 const PASSWORD = 'Correct-Horse-Battery-Staple-1';
 
-/** Test function that records which code of the plugin's scripts ran, for js-coverage.js. */
-const test = base.extend( {
-	page: async ( { page }, runTest, testInfo ) => {
-		const scripts = [];
-		const session = await page.context().newCDPSession( page );
-		const collect = async () => {
-			const { result } = await session.send(
-				'Profiler.takePreciseCoverage'
-			);
-			scripts.push(
-				...result.filter( ( { url } ) =>
-					url.includes( '/plugins/wp-approve-user/js/' )
-				)
-			);
-		};
+/**
+ * Records which code of the plugin's scripts runs on a page, for js-coverage.js.
+ *
+ * @param {import('@playwright/test').Page}     page     Page.
+ * @param {import('@playwright/test').TestInfo} testInfo Test that uses the page.
+ * @param {(page: Object) => Promise<void>}     runTest  Runs the test.
+ */
+async function recordCoverage( page, testInfo, runTest ) {
+	const scripts = [];
+	const session = await page.context().newCDPSession( page );
+	const collect = async () => {
+		const { result } = await session.send( 'Profiler.takePreciseCoverage' );
+		scripts.push(
+			...result.filter( ( { url } ) =>
+				url.includes( '/plugins/wp-approve-user/js/' )
+			)
+		);
+	};
 
-		await session.send( 'Profiler.enable' );
-		await session.send( 'Profiler.startPreciseCoverage', {
-			callCount: true,
-			detailed: true,
-		} );
-		/*
-		 * Chromium forgets what ran on a page once the browser leaves it, and takes no commands while
-		 * it does. Pausing just before that is the last chance to ask.
-		 */
-		session.on( 'Debugger.paused', async () => {
-			await collect();
-			await session.send( 'Debugger.resume' );
-		} );
-		await session.send( 'Debugger.enable' );
-		await page.addInitScript( () =>
-			window.addEventListener( 'beforeunload', () => {
-				// eslint-disable-next-line no-debugger
-				debugger;
-			} )
-		);
-		await runTest( page );
+	await session.send( 'Profiler.enable' );
+	await session.send( 'Profiler.startPreciseCoverage', {
+		callCount: true,
+		detailed: true,
+	} );
+	/*
+	 * Chromium forgets what ran on a page once the browser leaves it, and takes no commands while
+	 * it does. Pausing just before that is the last chance to ask.
+	 */
+	session.on( 'Debugger.paused', async () => {
 		await collect();
-		fs.writeFileSync(
-			testInfo.outputPath( 'js-coverage.json' ),
-			JSON.stringify( scripts )
-		);
+		await session.send( 'Debugger.resume' );
+	} );
+	await session.send( 'Debugger.enable' );
+	await page.addInitScript( () =>
+		window.addEventListener( 'beforeunload', () => {
+			// eslint-disable-next-line no-debugger
+			debugger;
+		} )
+	);
+	await runTest( page );
+	await collect();
+	fs.appendFileSync(
+		testInfo.outputPath( 'js-coverage.jsonl' ),
+		scripts
+			.map( ( script ) => `${ JSON.stringify( script ) }\n` )
+			.join( '' )
+	);
+}
+
+/**
+ * Test function with a page of a visitor (`page`), and one of a signed-in admin (`adminPage`).
+ *
+ * All tests share the admin's session, so that the browser loads the files of wp-admin only once.
+ */
+const test = base.extend( {
+	/** Whether to record which code of the plugin's scripts runs. That takes time on each page. */
+	jsCoverage: [ false, { option: true } ],
+
+	page: ( { page, jsCoverage }, runTest, testInfo ) =>
+		jsCoverage
+			? recordCoverage( page, testInfo, runTest )
+			: runTest( page ),
+
+	adminContext: [
+		async ( { browser }, runTests, { project } ) => {
+			const context = await browser.newContext( project.use );
+			await signIn( context, 'admin', 'password' );
+			await runTests( context );
+			await context.close();
+		},
+		{ scope: 'worker' },
+	],
+
+	adminPage: async ( { adminContext, jsCoverage }, runTest, testInfo ) => {
+		const page = await adminContext.newPage();
+		await ( jsCoverage
+			? recordCoverage( page, testInfo, runTest )
+			: runTest( page ) );
+		await page.close();
 	},
 } );
+
+/**
+ * Looks up the container with WP-CLI and stores the command that runs it, for `createCli()`.
+ *
+ * Going through `wp-env run` each time would ask api.wordpress.org for the latest version, and fail
+ * without an answer.
+ *
+ * @param {string} wpEnv Command that runs wp-env for the site.
+ */
+function storeWpCommand( wpEnv ) {
+	const container = execSync( `${ wpEnv } run cli hostname` )
+		.toString()
+		.trim();
+	// Keeping the compiled PHP between commands halves their time.
+	process.env.WP_COMMAND = `docker exec ${ container } php -d opcache.enable_cli=1 -d opcache.file_cache=/tmp -d opcache.file_cache_only=1 /usr/local/bin/wp`;
+}
 
 /**
  * Builds helpers that set up and inspect the site through WP-CLI.
@@ -93,13 +146,18 @@ function createCli() {
 		},
 
 		/**
-		 * Creates subscribers.
+		 * Creates subscribers and forgets the emails sent so far.
 		 *
 		 * @param {Object} users Approval status by username, null for none. `registered:`
 		 *                       in front marks the user as a new registration.
+		 * @param {string} code  PHP code to run afterwards. `$ids` has the user IDs by username.
+		 * @return {string} Output of the code.
 		 */
-		createUsers( users ) {
-			php( `
+		createUsers( users, code = '' ) {
+			return php( `
+				// Most of the time would go into making the password safe.
+				add_filter( 'wp_hash_password_options', fn() => array( 'cost' => 4 ) );
+				$ids = array();
 				foreach ( ${ quote( users ) } as $login => $status ) {
 					$id = wp_insert_user( array(
 						'user_login' => $login,
@@ -107,6 +165,7 @@ function createCli() {
 						'user_pass'  => '${ PASSWORD }',
 						'role'       => 'subscriber',
 					) );
+					$ids[ $login ] = $id;
 					foreach ( array( '', '-new-registration', '-mail-sent' ) as $key ) {
 						delete_user_meta( $id, 'wp-approve-user' . $key );
 					}
@@ -118,6 +177,24 @@ function createCli() {
 					}
 				}
 				delete_site_option( 'wpau_captured_mail' );
+				${ code }
+			` );
+		},
+
+		/**
+		 * Stores approval statuses and approves everyone else who is pending, such as users left
+		 * over from other tests, so that lists of pending users only show the given ones.
+		 *
+		 * @param {Object} users Approval status by username.
+		 */
+		setStatuses( users ) {
+			php( `
+				foreach ( get_users( array( 'blog_id' => 0, 'meta_key' => 'wp-approve-user', 'meta_value' => 'pending' ) ) as $user ) {
+					update_user_meta( $user->ID, 'wp-approve-user', 'approved' );
+				}
+				foreach ( ${ quote( users ) } as $login => $status ) {
+					update_user_meta( get_user_by( 'login', $login )->ID, 'wp-approve-user', $status );
+				}
 			` );
 		},
 
@@ -149,33 +226,39 @@ function createCli() {
 			return JSON.parse(
 				php( `
 					echo wp_json_encode( array_map( function ( $login ) {
-						return Obenland_Wp_Approve_User::read_status_raw( get_user_by( 'login', $login )->ID );
+						// Reading all meta at once skips the plugin's translation of the status.
+						return get_user_meta( get_user_by( 'login', $login )->ID )['wp-approve-user'][0] ?? '';
 					}, ${ quote( logins ) } ) );
 				` )
 			);
 		},
 
 		/**
-		 * Replaces the plugin settings.
+		 * Replaces the plugin settings and forgets the emails sent so far.
 		 *
 		 * @param {Object|null} settings Settings that differ from “all emails off, no rules”,
 		 *                               or null to delete the option.
 		 */
 		setSettings( settings ) {
-			php(
-				settings
-					? `update_site_option( 'wp-approve-user', ${ quote( {
-							'wpau-approve-email': '',
-							'wpau-unapprove-email': '',
-							auto_approve_rules: [],
-							...settings,
-						} ) } );`
-					: `delete_site_option( 'wp-approve-user' ); delete_option( 'wp-approve-user' );`
-			);
+			const value = settings && {
+				'wpau-approve-email': '',
+				'wpau-unapprove-email': '',
+				auto_approve_rules: [],
+				...settings,
+			};
+			php( `
+				delete_site_option( 'wpau_captured_mail' );
+				delete_site_option( 'wp-approve-user' );
+				delete_option( 'wp-approve-user' );
+				$settings = ${ quote( value ) };
+				if ( $settings ) {
+					update_site_option( 'wp-approve-user', $settings );
+				}
+			` );
 		},
 
 		/**
-		 * Returns the emails sent to an address since users were last created.
+		 * Returns the emails sent to an address since users were created or settings replaced.
 		 *
 		 * @param {string} address Email address.
 		 * @return {Object[]} Emails with `subject` and `message`.
@@ -200,6 +283,23 @@ async function clickAndLoad( target ) {
 		target.page().waitForEvent( 'load' ),
 		target.click(),
 	] );
+}
+
+/**
+ * Signs in without a page, for tests that aren't about the login itself.
+ *
+ * @param {import('@playwright/test').BrowserContext} context  Browser context.
+ * @param {string}                                    username Username.
+ * @param {string}                                    password Password.
+ */
+async function signIn( context, username, password = PASSWORD ) {
+	const response = await context.request.post( '/wp-login.php', {
+		form: { log: username, pwd: password },
+		maxRedirects: 0,
+	} );
+	expect( response.status(), `Status after signing in ${ username }` ).toBe(
+		302
+	);
 }
 
 /**
@@ -249,7 +349,9 @@ module.exports = {
 	test,
 	expect,
 	PASSWORD,
+	storeWpCommand,
 	createCli,
+	signIn,
 	logIn,
 	register,
 	clickRowAction,

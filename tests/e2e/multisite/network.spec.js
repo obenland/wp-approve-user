@@ -1,12 +1,18 @@
 /**
  * Network-wide settings, dashboards, emails and user lists.
  */
-const { test, expect } = require( '@playwright/test' );
-const { PASSWORD, createCli, logIn, clickRowAction } = require( '../utils' );
+const {
+	test,
+	expect,
+	PASSWORD,
+	createCli,
+	signIn,
+	logIn,
+	clickRowAction,
+} = require( '../utils' );
 
 const cli = createCli();
 const SETTINGS_URL = '/wp-admin/network/settings.php?page=wp-approve-user';
-const SUB_ID = Number( cli.php( `echo get_id_from_blogname( 'sub' );` ) );
 
 // Usernames on multisite are lowercase letters and numbers only.
 const makeUsername = ( name ) => `wpaunet${ name }${ Date.now() }`;
@@ -16,9 +22,8 @@ test.describe( 'WP Approve User multisite — settings', () => {
 	test.afterAll( () => cli.setSettings( null ) );
 
 	test( 'network settings are saved for the whole network', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 		await page.locator( '#wpau-send-approve-email' ).check();
 		await page.locator( '#wpau-approve-email' ).fill( 'Welcome USERNAME' );
@@ -48,8 +53,9 @@ test.describe( 'WP Approve User multisite — settings', () => {
 		).toHaveValue( 'example.test' );
 	} );
 
-	test( 'an invalid rule is ignored with a notice', async ( { page } ) => {
-		await logIn( page, 'admin', 'password' );
+	test( 'an invalid rule is ignored with a notice', async ( {
+		adminPage: page,
+	} ) => {
 		await page.goto( SETTINGS_URL );
 		await page
 			.locator( '.wpau-auto-approve-rule-value' )
@@ -67,37 +73,48 @@ test.describe( 'WP Approve User multisite — users', () => {
 	const reject = makeUsername( 'reject' );
 	const siteUser = makeUsername( 'site' );
 	const siteAdmin = makeUsername( 'siteadmin' );
-	const users = [ approve, reject, siteUser, siteAdmin ];
+	const deleted = makeUsername( 'deleted' );
+	let subId = 0;
 
-	test.beforeEach( () => {
-		// Users left over from other specs would show up in the lists.
-		cli.php(
-			`foreach ( get_users( array( 'blog_id' => 0, 'meta_key' => 'wp-approve-user', 'meta_value' => 'pending' ) ) as $user ) { update_user_meta( $user->ID, 'wp-approve-user', 'approved' ); }`
+	test.beforeAll( () => {
+		subId = Number(
+			cli.createUsers(
+				{
+					[ approve ]: 'pending',
+					[ reject ]: 'pending',
+					[ siteUser ]: 'pending',
+					[ siteAdmin ]: 'approved',
+					[ deleted ]: 'registered:approved',
+				},
+				`
+					$sub_id = get_id_from_blogname( 'sub' );
+					foreach ( array( '${ siteUser }' => 'subscriber', '${ siteAdmin }' => 'administrator' ) as $login => $role ) {
+						add_user_to_blog( $sub_id, $ids[ $login ], $role );
+						remove_user_from_blog( $ids[ $login ], get_main_site_id() );
+					}
+					echo $sub_id;
+				`
+			)
 		);
-		cli.createUsers( {
+	} );
+
+	test.beforeEach( () =>
+		cli.setStatuses( {
 			[ approve ]: 'pending',
 			[ reject ]: 'pending',
 			[ siteUser ]: 'pending',
 			[ siteAdmin ]: 'approved',
-		} );
-		cli.php( `
-			foreach ( array( '${ siteUser }' => 'subscriber', '${ siteAdmin }' => 'administrator' ) as $login => $role ) {
-				$id = get_user_by( 'login', $login )->ID;
-				add_user_to_blog( ${ SUB_ID }, $id, $role );
-				remove_user_from_blog( $id, get_main_site_id() );
-			}
-		` );
-	} );
+		} )
+	);
 
-	test.afterEach( () => {
-		cli.deleteUsers( users );
+	test.afterAll( () => {
+		cli.deleteUsers( [ approve, reject, siteUser, siteAdmin, deleted ] );
 		cli.setSettings( null );
 	} );
 
 	test( 'the network dashboard approves and rejects users of any site', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/network/' );
 
 		const widget = page.locator( '#wpau_pending_users' );
@@ -123,7 +140,7 @@ test.describe( 'WP Approve User multisite — users', () => {
 	test( 'site admins see pending users of their site without buttons', async ( {
 		page,
 	} ) => {
-		await logIn( page, siteAdmin );
+		await signIn( page.context(), siteAdmin );
 		await page.goto( '/sub/wp-admin/' );
 
 		const rows = page.locator( '#wpau_pending_users .wpau-pending-row' );
@@ -133,44 +150,39 @@ test.describe( 'WP Approve User multisite — users', () => {
 	} );
 
 	test( 'the empty widget links to the network settings for super admins only', async ( {
-		page,
-		browser,
+		adminPage: page,
+		page: siteAdminPage,
 	} ) => {
-		cli.deleteUsers( [ approve, reject, siteUser ] );
+		// Without statuses to store, this approves everyone who is pending.
+		cli.setStatuses( {} );
 		const link = ( targetPage ) =>
 			targetPage
 				.locator( '#wpau_pending_users' )
 				.getByRole( 'link', { name: 'Approve User settings' } );
 
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/sub/wp-admin/' );
 		await link( page ).click();
 		await expect(
 			page.locator( 'h2', { hasText: 'Approve User Settings' } )
 		).toBeVisible();
 
-		const context = await browser.newContext();
-		const adminPage = await context.newPage();
-		await logIn( adminPage, siteAdmin );
-		await adminPage.goto( '/sub/wp-admin/' );
+		await signIn( siteAdminPage.context(), siteAdmin );
+		await siteAdminPage.goto( '/sub/wp-admin/' );
 		await expect(
-			adminPage.locator( '#wpau_pending_users' )
+			siteAdminPage.locator( '#wpau_pending_users' )
 		).toContainText( 'No users awaiting approval.' );
-		await expect( link( adminPage ) ).toHaveCount( 0 );
-		await context.close();
+		await expect( link( siteAdminPage ) ).toHaveCount( 0 );
 	} );
 
 	test( 'the Users tab of a site only counts its own users', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
-
 		await page.goto( '/wp-admin/network/users.php' );
 		await expect(
 			page.locator( '.subsubsub li.pending .count' )
 		).toHaveText( '(3)' );
 
-		await page.goto( `/wp-admin/network/site-users.php?id=${ SUB_ID }` );
+		await page.goto( `/wp-admin/network/site-users.php?id=${ subId }` );
 		await expect(
 			page.locator( '.subsubsub li.pending .count' )
 		).toHaveText( '(1)' );
@@ -180,9 +192,9 @@ test.describe( 'WP Approve User multisite — users', () => {
 	} );
 
 	test( 'actions on the Users tab of a site are confirmed', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		const url = `/wp-admin/network/site-users.php?id=${ SUB_ID }&role=subscriber`;
+		const url = `/wp-admin/network/site-users.php?id=${ subId }&role=subscriber`;
 		const applyBulkAction = async ( label ) => {
 			await page
 				.getByRole( 'checkbox', { name: `Select ${ siteUser }` } )
@@ -193,7 +205,6 @@ test.describe( 'WP Approve User multisite — users', () => {
 			await page.locator( '#doaction' ).click();
 		};
 
-		await logIn( page, 'admin', 'password' );
 		for ( const [ act, status ] of [
 			[ () => applyBulkAction( 'Approve' ), 'approved' ],
 			[ () => applyBulkAction( 'Unapprove' ), 'unapproved' ],
@@ -221,10 +232,9 @@ test.describe( 'WP Approve User multisite — users', () => {
 	} );
 
 	test( 'the Users tab of a site keeps working after an action', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
-		await page.goto( `/wp-admin/network/site-users.php?id=${ SUB_ID }` );
+		await page.goto( `/wp-admin/network/site-users.php?id=${ subId }` );
 
 		await clickRowAction( page, siteUser, 'a.submitapprove' );
 		await page.locator( 'thead #username a' ).click();
@@ -239,42 +249,32 @@ test.describe( 'WP Approve User multisite — users', () => {
 	} );
 
 	test( 'unapproving on the network Users screen blocks the login', async ( {
-		page,
-		browser,
+		adminPage: page,
+		page: userPage,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( `/wp-admin/network/users.php?s=${ siteAdmin }` );
 		await clickRowAction( page, siteAdmin, 'a.submitunapprove' );
 		await expect(
 			page.locator( '#setting-error-wpau-unapproved' )
 		).toBeVisible();
 
-		const context = await browser.newContext();
-		const userPage = await context.newPage();
 		await logIn( userPage, siteAdmin );
 		await expect( userPage.locator( '#login_error' ) ).toContainText(
 			'Your account must be confirmed before you can log in.'
 		);
-		await context.close();
 	} );
 
 	test( 'deleting an unapproved registration sends the unapproval email', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		cli.setSettings( {
 			'wpau-send-unapprove-email': true,
 			'wpau-unapprove-email': 'Sorry USERNAME',
 		} );
-		cli.createUsers( {} );
-		cli.php( `
-			$id = get_user_by( 'login', '${ reject }' )->ID;
-			update_user_meta( $id, 'wp-approve-user', 'unapproved' );
-			update_user_meta( $id, 'wp-approve-user-new-registration', true );
-		` );
+		cli.setStatuses( { [ deleted ]: 'unapproved' } );
 
-		await logIn( page, 'admin', 'password' );
-		await page.goto( `/wp-admin/network/users.php?s=${ reject }` );
-		await clickRowAction( page, reject, 'a.delete' );
+		await page.goto( `/wp-admin/network/users.php?s=${ deleted }` );
+		await clickRowAction( page, deleted, 'a.delete' );
 		await page.getByRole( 'button', { name: 'Confirm Deletion' } ).click();
 		await expect( page.locator( '#message' ) ).toContainText(
 			'User deleted.'
@@ -282,9 +282,9 @@ test.describe( 'WP Approve User multisite — users', () => {
 
 		expect(
 			cli
-				.getMails( `${ reject }@example.test` )
+				.getMails( `${ deleted }@example.test` )
 				.map( ( mail ) => mail.message )
-		).toEqual( [ `Sorry ${ reject }` ] );
+		).toEqual( [ `Sorry ${ deleted }` ] );
 	} );
 } );
 
@@ -297,9 +297,8 @@ test.describe( 'WP Approve User multisite — closed registration', () => {
 	);
 
 	test( 'super admins are asked to open registration for the network', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/network/' );
 		await page
 			.getByRole( 'link', { name: 'enable user registrations' } )

@@ -6,16 +6,9 @@
  * "stay on the role view if there are remaining users, otherwise return to All
  * Users" behaviour from has_remaining_users().
  */
-const { execSync } = require( 'node:child_process' );
-const { test, expect, createCli, logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
+const cli = createCli();
 
 async function selectRow( page, username ) {
 	const row = page.locator( '#the-list tr', { hasText: username } );
@@ -33,31 +26,18 @@ test.describe
 	const stamp = Date.now();
 	const userA = `wpau-bulk-pa-${ stamp }`;
 	const userB = `wpau-bulk-pb-${ stamp }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
 
-	test.beforeAll( () => {
-		for ( const user of [ userA, userB ] ) {
-			wp(
-				`user create ${ user } ${ user }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-			);
-			wp( `user meta update ${ user } wp-approve-user pending` );
-		}
-	} );
-
-	test.afterAll( () => {
-		for ( const user of [ userA, userB ] ) {
-			try {
-				wp( `user delete ${ user } --yes` );
-			} catch {
-				// Best-effort cleanup.
-			}
-		}
-	} );
+	test.beforeAll( () =>
+		cli.createUsers( {
+			[ userA ]: 'pending',
+			[ userB ]: 'pending',
+		} )
+	);
+	test.afterAll( () => cli.deleteUsers( [ userA, userB ] ) );
 
 	test( 'admin bulk approves pending users and notice reflects the count', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_pending' );
 
 		await selectRow( page, userA );
@@ -71,12 +51,10 @@ test.describe
 		await expect( page ).toHaveURL( /\/wp-admin\/users\.php/ );
 		await expect( page ).not.toHaveURL( /role=wpau_pending/ );
 
-		expect(
-			wp( `user meta get ${ userA } wp-approve-user --skip-plugins` )
-		).toBe( 'approved' );
-		expect(
-			wp( `user meta get ${ userB } wp-approve-user --skip-plugins` )
-		).toBe( 'approved' );
+		expect( cli.getStatuses( [ userA, userB ] ) ).toEqual( [
+			'approved',
+			'approved',
+		] );
 	} );
 } );
 
@@ -86,31 +64,19 @@ test.describe
 	const userA = `wpau-bulk-ua-${ stamp }`;
 	const userB = `wpau-bulk-ub-${ stamp }`;
 	const userC = `wpau-bulk-uc-${ stamp }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
 
-	test.beforeAll( () => {
-		for ( const user of [ userA, userB, userC ] ) {
-			wp(
-				`user create ${ user } ${ user }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-			);
-			wp( `user meta update ${ user } wp-approve-user unapproved` );
-		}
-	} );
-
-	test.afterAll( () => {
-		for ( const user of [ userA, userB, userC ] ) {
-			try {
-				wp( `user delete ${ user } --yes` );
-			} catch {
-				// Best-effort cleanup.
-			}
-		}
-	} );
+	test.beforeAll( () =>
+		cli.createUsers( {
+			[ userA ]: 'unapproved',
+			[ userB ]: 'unapproved',
+			[ userC ]: 'unapproved',
+		} )
+	);
+	test.afterAll( () => cli.deleteUsers( [ userA, userB, userC ] ) );
 
 	test( 'admin bulk approves a subset and stays on the unapproved view', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_unapproved' );
 
 		await selectRow( page, userA );
@@ -124,15 +90,11 @@ test.describe
 		// One unapproved user remains, so we should stay on the role view.
 		await expect( page ).toHaveURL( /role=wpau_unapproved/ );
 
-		expect(
-			wp( `user meta get ${ userA } wp-approve-user --skip-plugins` )
-		).toBe( 'approved' );
-		expect(
-			wp( `user meta get ${ userB } wp-approve-user --skip-plugins` )
-		).toBe( 'approved' );
-		expect(
-			wp( `user meta get ${ userC } wp-approve-user --skip-plugins` )
-		).toBe( 'unapproved' );
+		expect( cli.getStatuses( [ userA, userB, userC ] ) ).toEqual( [
+			'approved',
+			'approved',
+			'unapproved',
+		] );
 	} );
 } );
 
@@ -141,31 +103,18 @@ test.describe
 	const stamp = Date.now();
 	const userA = `wpau-bulk-au-${ stamp }`;
 	const userB = `wpau-bulk-bu-${ stamp }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
 
-	test.beforeAll( () => {
-		for ( const user of [ userA, userB ] ) {
-			wp(
-				`user create ${ user } ${ user }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-			);
-			wp( `user meta update ${ user } wp-approve-user approved` );
-		}
-	} );
-
-	test.afterAll( () => {
-		for ( const user of [ userA, userB ] ) {
-			try {
-				wp( `user delete ${ user } --yes` );
-			} catch {
-				// Best-effort cleanup.
-			}
-		}
-	} );
+	test.beforeAll( () =>
+		cli.createUsers( {
+			[ userA ]: 'approved',
+			[ userB ]: 'approved',
+		} )
+	);
+	test.afterAll( () => cli.deleteUsers( [ userA, userB ] ) );
 
 	test( 'admin bulk unapproves users from All Users view', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		await selectRow( page, userA );
@@ -176,30 +125,25 @@ test.describe
 			page.locator( '#setting-error-wpau-unapproved' )
 		).toContainText( /2 users unapproved\./i );
 
-		expect(
-			wp( `user meta get ${ userA } wp-approve-user --skip-plugins` )
-		).toBe( 'unapproved' );
-		expect(
-			wp( `user meta get ${ userB } wp-approve-user --skip-plugins` )
-		).toBe( 'unapproved' );
+		expect( cli.getStatuses( [ userA, userB ] ) ).toEqual( [
+			'unapproved',
+			'unapproved',
+		] );
 	} );
 } );
 
 test.describe( 'WP Approve User — bulk actions, the site admin and role views', () => {
-	const cli = createCli();
 	const user = `wpau-bulk-s-${ Date.now() }`;
 
 	test.beforeAll( () => cli.createUsers( { [ user ]: 'approved' } ) );
 	test.afterAll( () => cli.deleteUsers( [ user ] ) );
 
 	test( 'the menu below the list works, skips the site admin and keeps the role view', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		const checkbox = ( name ) =>
 			page.getByRole( 'checkbox', { name: `Select ${ name }` } );
 		const adminStatus = cli.getStatuses( [ 'admin' ] );
-		await logIn( page, 'admin', 'password' );
-
 		await page.goto( '/wp-admin/users.php' );
 		await checkbox( 'admin' ).check();
 		await checkbox( user ).check();

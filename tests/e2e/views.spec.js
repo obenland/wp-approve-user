@@ -1,50 +1,30 @@
 /**
  * Coverage for the Users menu badge and the Pending / Unapproved sub-views.
  */
-const { test, expect } = require( '@playwright/test' );
-const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
+const cli = createCli();
 
 test.describe.serial( 'WP Approve User — views and menu badge', () => {
 	const stamp = Date.now();
 	const pendingA = `wpau-view-pa-${ stamp }`;
 	const pendingB = `wpau-view-pb-${ stamp }`;
 	const unapproved = `wpau-view-u-${ stamp }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
 
-	test.beforeAll( () => {
-		for ( const user of [ pendingA, pendingB ] ) {
-			wp(
-				`user create ${ user } ${ user }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-			);
-			wp( `user meta update ${ user } wp-approve-user pending` );
-		}
-		wp(
-			`user create ${ unapproved } ${ unapproved }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-		);
-		wp( `user meta update ${ unapproved } wp-approve-user unapproved` );
-	} );
+	test.beforeAll( () =>
+		cli.createUsers( {
+			[ pendingA ]: 'pending',
+			[ pendingB ]: 'pending',
+			[ unapproved ]: 'unapproved',
+		} )
+	);
+	test.afterAll( () =>
+		cli.deleteUsers( [ pendingA, pendingB, unapproved ] )
+	);
 
-	test.afterAll( () => {
-		for ( const user of [ pendingA, pendingB, unapproved ] ) {
-			try {
-				wp( `user delete ${ user } --yes` );
-			} catch {
-				// Best-effort.
-			}
-		}
-	} );
-
-	test( 'Users menu shows the pending count badge', async ( { page } ) => {
-		await logIn( page, 'admin', 'password' );
+	test( 'Users menu shows the pending count badge', async ( {
+		adminPage: page,
+	} ) => {
 		await page.goto( '/wp-admin/' );
 
 		// admin_menu() appends a count-N <span class="update-plugins"> bubble to
@@ -62,9 +42,8 @@ test.describe.serial( 'WP Approve User — views and menu badge', () => {
 	} );
 
 	test( 'Pending sub-view shows the right count and filters the list', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const pendingLink = page.locator( '.subsubsub li.pending a' );
@@ -93,9 +72,8 @@ test.describe.serial( 'WP Approve User — views and menu badge', () => {
 	} );
 
 	test( 'Unapproved sub-view shows the right count and filters the list', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php' );
 
 		const unapprovedLink = page.locator( '.subsubsub li.unapproved a' );

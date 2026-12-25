@@ -1,39 +1,23 @@
-const { test, expect } = require( '@playwright/test' );
-const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, createCli, logIn } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
+const cli = createCli();
 
 test.describe.serial( 'WP Approve User', () => {
 	const username = `wpau-e2e-${ Date.now() }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
 
-	test.beforeAll( () => {
-		wp(
-			`user create ${ username } ${ username }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-		);
-		wp( `user meta update ${ username } wp-approve-user pending` );
-	} );
-
-	test.afterAll( () => {
-		wp( `user delete ${ username } --yes` );
-	} );
+	test.beforeAll( () => cli.createUsers( { [ username ]: 'pending' } ) );
+	test.afterAll( () => cli.deleteUsers( [ username ] ) );
 
 	test( 'pending user is blocked from logging in', async ( { page } ) => {
-		await logIn( page, username, password );
+		await logIn( page, username );
 		await expect( page.locator( '#login_error' ) ).toContainText(
 			'Your account must be confirmed before you can log in.'
 		);
 	} );
 
-	test( 'admin approves pending user via row action', async ( { page } ) => {
-		await logIn( page, 'admin', 'password' );
+	test( 'admin approves pending user via row action', async ( {
+		adminPage: page,
+	} ) => {
 		await page.goto( '/wp-admin/users.php?role=wpau_pending' );
 
 		const userRow = page.locator( '#the-list tr', { hasText: username } );
@@ -54,7 +38,7 @@ test.describe.serial( 'WP Approve User', () => {
 	} );
 
 	test( 'approved user can access wp-admin', async ( { page } ) => {
-		await logIn( page, username, password );
+		await logIn( page, username );
 		await expect( page ).toHaveURL( /\/wp-admin\// );
 	} );
 } );

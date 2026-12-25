@@ -1,8 +1,7 @@
 /**
  * Activating the plugin approves users who predate it, and updating it migrates old data.
  */
-const { test, expect } = require( '@playwright/test' );
-const { createCli, logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
 const cli = createCli();
 
@@ -29,9 +28,8 @@ test.describe.serial( 'WP Approve User — activation and updates', () => {
 	} );
 
 	test( 'reactivating the plugin only approves users without a status', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/plugins.php' );
 		await page.locator( '#deactivate-wp-approve-user' ).click();
 		await page.locator( '#activate-wp-approve-user' ).click();
@@ -47,14 +45,14 @@ test.describe.serial( 'WP Approve User — activation and updates', () => {
 	} );
 
 	test( 'updating deletes the IP addresses that earlier versions stored', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		cli.php( `
 			update_user_meta( get_user_by( 'login', '${ pending }' )->ID, 'wp-approve-user-ip', '203.0.113.7' );
 			update_site_option( 'wpau_db_version', 13 );
 		` );
 
-		await logIn( page, 'admin', 'password' );
+		await page.goto( '/wp-admin/tools.php' );
 		await expect( page.locator( '#wpadminbar' ) ).toBeVisible();
 
 		expect(
@@ -65,7 +63,7 @@ test.describe.serial( 'WP Approve User — activation and updates', () => {
 	} );
 
 	test( 'updating converts the statuses of early versions', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		cli.php( `
 			global $wpdb;
@@ -80,7 +78,7 @@ test.describe.serial( 'WP Approve User — activation and updates', () => {
 			update_site_option( 'wpau_db_version', 11 );
 		` );
 
-		await logIn( page, 'admin', 'password' );
+		await page.goto( '/wp-admin/tools.php' );
 		await expect( page.locator( '#wpadminbar' ) ).toBeVisible();
 
 		expect(
@@ -89,7 +87,7 @@ test.describe.serial( 'WP Approve User — activation and updates', () => {
 	} );
 
 	test( 'activating the plugin on a large site approves everyone in batches', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		const prefix = `wpau-act-many-${ stamp }-`;
 		const countWithoutStatus = () =>
@@ -109,7 +107,6 @@ test.describe.serial( 'WP Approve User — activation and updates', () => {
 		` );
 
 		try {
-			await logIn( page, 'admin', 'password' );
 			await page.goto( '/wp-admin/plugins.php' );
 			await page.locator( '#deactivate-wp-approve-user' ).click();
 			await page.locator( '#activate-wp-approve-user' ).click();

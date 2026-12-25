@@ -3,6 +3,8 @@
  */
 const { test, expect } = require( './utils' );
 
+test.use( { jsCoverage: true } );
+
 /** Scripts of the plugin, without their extension. */
 const NAMES = [
 	'auto-approval-rules',

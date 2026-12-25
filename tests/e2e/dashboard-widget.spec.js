@@ -4,48 +4,30 @@
  * Seeds pending users, loads /wp-admin/, and drives the inline approve/reject
  * actions end-to-end through the AJAX handlers.
  */
-const { test, expect } = require( '@playwright/test' );
-const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
+const cli = createCli();
 
 test.describe.serial( 'WP Approve User — dashboard widget', () => {
 	const stamp = Date.now();
 	const approveUser = `wpau-dash-approve-${ stamp }`;
 	const rejectUser = `wpau-dash-reject-${ stamp }`;
 	const extraUser = `wpau-dash-extra-${ stamp }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
 
-	test.beforeAll( () => {
-		for ( const username of [ approveUser, rejectUser, extraUser ] ) {
-			wp(
-				`user create ${ username } ${ username }@example.test --role=subscriber --user_pass=${ password } --porcelain`
-			);
-			wp( `user meta update ${ username } wp-approve-user pending` );
-		}
-	} );
-
-	test.afterAll( () => {
-		for ( const username of [ approveUser, rejectUser, extraUser ] ) {
-			try {
-				wp( `user delete ${ username } --yes` );
-			} catch {
-				// Best-effort.
-			}
-		}
-	} );
+	test.beforeAll( () =>
+		cli.createUsers( {
+			[ approveUser ]: 'pending',
+			[ rejectUser ]: 'pending',
+			[ extraUser ]: 'pending',
+		} )
+	);
+	test.afterAll( () =>
+		cli.deleteUsers( [ approveUser, rejectUser, extraUser ] )
+	);
 
 	test( 'widget lists pending users with per-row actions', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const widget = page.locator( '#wpau_pending_users' );
@@ -70,9 +52,8 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 	} );
 
 	test( 'approve from the widget flips the user and removes the row', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const row = page.locator(
@@ -83,16 +64,12 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 		await row.locator( '[data-wpau-action="approve"]' ).click();
 		await expect( row ).toHaveCount( 0, { timeout: 5000 } );
 
-		const status = wp(
-			`user meta get ${ approveUser } wp-approve-user --skip-plugins`
-		);
-		expect( status ).toBe( 'approved' );
+		expect( cli.getStatuses( [ approveUser ] ) ).toEqual( [ 'approved' ] );
 	} );
 
 	test( 'reject from the widget flips the user to unapproved', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const row = page.locator(
@@ -103,9 +80,6 @@ test.describe.serial( 'WP Approve User — dashboard widget', () => {
 		await row.locator( '[data-wpau-action="unapprove"]' ).click();
 		await expect( row ).toHaveCount( 0, { timeout: 5000 } );
 
-		const status = wp(
-			`user meta get ${ rejectUser } wp-approve-user --skip-plugins`
-		);
-		expect( status ).toBe( 'unapproved' );
+		expect( cli.getStatuses( [ rejectUser ] ) ).toEqual( [ 'unapproved' ] );
 	} );
 } );

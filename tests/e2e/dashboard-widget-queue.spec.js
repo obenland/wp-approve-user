@@ -1,10 +1,12 @@
 /**
  * What the dashboard widget does as its list runs out, and when a request fails.
  */
-const { test, expect, createCli, logIn } = require( './utils' );
+const { test, expect, createCli, signIn } = require( './utils' );
 
 /** WP-CLI helpers for the test site. */
 const cli = createCli();
+
+test.use( { jsCoverage: true } );
 
 /** Users that the widget lists at a time. */
 const ROWS = 5;
@@ -14,37 +16,44 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		{ length: ROWS + 1 },
 		( _, i ) => `wpau-queue-${ i }-${ Date.now() }`
 	);
-	const late = `wpau-queue-late-${ Date.now() }`;
 	const reviewer = `wpau-queue-reviewer-${ Date.now() }`;
+	const created = [ ...users, reviewer ];
+	let late;
 
-	test.beforeEach( () => {
-		// Users left over from other specs would show up in the widget.
-		cli.php(
-			`foreach ( get_users( array( 'meta_key' => 'wp-approve-user', 'meta_value' => 'pending' ) ) as $user ) { update_user_meta( $user->ID, 'wp-approve-user', 'approved' ); }`
-		);
+	test.beforeAll( () =>
 		// The widget lists the latest user first, so this puts them in the order of the array.
 		cli.createUsers(
-			Object.fromEntries(
-				users.toReversed().map( ( user ) => [ user, 'pending' ] )
-			)
+			{
+				[ reviewer ]: 'approved',
+				...Object.fromEntries(
+					users.toReversed().map( ( user ) => [ user, 'pending' ] )
+				),
+			},
+			// On equal dates, the database may order users differently on each request.
+			`
+				$registered = gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS );
+				foreach ( $ids as $id ) {
+					wp_update_user( array( 'ID' => $id, 'user_registered' => $registered ) );
+				}
+				get_user_by( 'login', '${ reviewer }' )->set_role( 'administrator' );
+			`
+		)
+	);
+
+	test.beforeEach( () => {
+		late = `wpau-queue-late-${ Date.now() }`;
+		created.push( late );
+		cli.setStatuses(
+			Object.fromEntries( users.map( ( user ) => [ user, 'pending' ] ) )
 		);
-		// On equal dates, the database may order users differently on each request.
-		cli.php( `
-			$registered = gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS );
-			foreach ( explode( ',', '${ users }' ) as $login ) {
-				wp_update_user( array(
-					'ID'              => get_user_by( 'login', $login )->ID,
-					'user_registered' => $registered,
-				) );
-			}
-		` );
 	} );
 
-	test.afterEach( () => cli.deleteUsers( [ ...users, late, reviewer ] ) );
+	test.afterAll( () => cli.deleteUsers( created ) );
 
-	test( 'the list refills until everyone is reviewed', async ( { page } ) => {
+	test( 'the list refills until everyone is reviewed', async ( {
+		adminPage: page,
+	} ) => {
 		cli.createUsers( { [ late ]: 'pending' } );
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const widget = page.locator( '#wpau_pending_users' );
@@ -82,9 +91,8 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 	} );
 
 	test( 'a failed request shows an error and can be retried', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const row = page.locator( '.wpau-pending-row' ).first();
@@ -129,10 +137,9 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		],
 	] ) {
 		test( `an action can be retried when ${ cause }`, async ( {
-			page,
-			context,
+			adminPage: page,
 		} ) => {
-			await logIn( page, 'admin', 'password' );
+			const context = page.context();
 			await page.goto( '/wp-admin/' );
 			const row = page.locator( '.wpau-pending-row', {
 				hasText: `${ users[ 0 ] }@`,
@@ -163,11 +170,7 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 	test( 'a reviewer who lost the permission is told so', async ( {
 		page,
 	} ) => {
-		cli.createUsers( { [ reviewer ]: 'approved' } );
-		cli.php(
-			`get_user_by( 'login', '${ reviewer }' )->set_role( 'administrator' );`
-		);
-		await logIn( page, reviewer );
+		await signIn( page.context(), reviewer );
 		await page.goto( '/wp-admin/' );
 		cli.php(
 			`get_user_by( 'login', '${ reviewer }' )->set_role( 'subscriber' );`
@@ -184,9 +187,8 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 	} );
 
 	test( 'users someone else already approved only leave the list', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 		cli.php(
 			`foreach ( explode( ',', '${ users }' ) as $login ) { update_user_meta( get_user_by( 'login', $login )->ID, 'wp-approve-user', 'approved' ); }`
@@ -208,9 +210,8 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 	} );
 
 	test( 'someone who registered in the meantime joins the list', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 		const rows = page.locator( '.wpau-pending-row' );
 		await expect( rows ).toHaveCount( ROWS );
@@ -232,18 +233,19 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		).toContainText( `View all ${ ROWS + 1 } pending` );
 	} );
 
-	test( 'the list also refills when it was not full', async ( { page } ) => {
+	test( 'the list also refills when it was not full', async ( {
+		adminPage: page,
+	} ) => {
 		cli.php(
 			`foreach ( explode( ',', '${ users.slice( 1 ) }' ) as $login ) { update_user_meta( get_user_by( 'login', $login )->ID, 'wp-approve-user', 'approved' ); }`
 		);
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 		const footer = page.locator(
 			'#wpau_pending_users .wpau-widget-footer'
 		);
 		await expect( footer ).toBeHidden();
-		cli.createUsers( { [ late ]: 'pending' } );
-		cli.php(
+		cli.createUsers(
+			{ [ late ]: 'pending' },
 			`foreach ( explode( ',', '${ users.slice( 1 ) }' ) as $login ) { update_user_meta( get_user_by( 'login', $login )->ID, 'wp-approve-user', 'pending' ); }`
 		);
 
@@ -260,10 +262,9 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 	} );
 
 	test( 'a slow answer does not bring back someone reviewed since', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		cli.createUsers( { [ late ]: 'pending' } );
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 		const rows = page.locator( '.wpau-pending-row' );
 		const ids = await rows.evaluateAll( ( all ) =>
@@ -309,11 +310,10 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 	} );
 
 	test( 'a button that another plugin moved out of its row does nothing', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		const errors = [];
 		page.on( 'pageerror', ( error ) => errors.push( error.message ) );
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/' );
 
 		const button = await page

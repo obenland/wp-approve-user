@@ -141,11 +141,12 @@ jobs:
             - name: npm install
               run: npm ci
 
-            - name: Install Playwright browsers
-              run: npm run test:e2e:install
-
-            - name: Start WordPress (latest stable)
-              run: npm run ${{ matrix.start }}
+            - name: Start WordPress (latest stable) and install the browser
+              # The runner has the system packages. Installing them again slows down the start of WordPress.
+              run: |
+                  node_modules/.bin/playwright install --only-shell chromium &
+                  npm run ${{ matrix.start }}
+                  wait $!
 
             - name: Run Playwright tests against latest WordPress
               run: npm run ${{ matrix.test }}

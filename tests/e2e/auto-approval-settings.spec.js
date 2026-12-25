@@ -1,22 +1,24 @@
 /**
  * Editing auto-approval rules on the settings page, and what the first save stores.
  */
-const { test, expect, createCli, logIn } = require( './utils' );
+const { test, expect, createCli } = require( './utils' );
 
 const cli = createCli();
+
+test.use( { jsCoverage: true } );
+
 const SETTINGS_URL = '/wp-admin/options-general.php?page=wp-approve-user';
 
 test.describe( 'WP Approve User — auto-approval rule editor', () => {
-	test.beforeEach( async ( { page } ) => {
+	test.beforeEach( async ( { adminPage: page } ) => {
 		cli.setSettings( null );
-		await logIn( page, 'admin', 'password' );
 		await page.goto( SETTINGS_URL );
 	} );
 
 	test.afterAll( () => cli.setSettings( null ) );
 
 	test( 'the first save keeps emails off that were left unchecked', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		await expect( page.locator( 'body' ) ).toContainText(
 			'Send email when an unapproved registration is deleted.'
@@ -38,7 +40,7 @@ test.describe( 'WP Approve User — auto-approval rule editor', () => {
 	} );
 
 	test( 'rules can be added and removed before saving', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		const rows = page.locator( '.wpau-auto-approve-rule' );
 		const add = page.locator( 'button[name="wpau_auto_approve_add_row"]' );
@@ -84,7 +86,7 @@ test.describe( 'WP Approve User — auto-approval rule editor', () => {
 		] );
 	} );
 
-	test( 'removing the only rule clears it', async ( { page } ) => {
+	test( 'removing the only rule clears it', async ( { adminPage: page } ) => {
 		const row = page.locator( '.wpau-auto-approve-rule' );
 		const value = row.locator( 'input[type="text"]' );
 		await value.fill( 'example.test' );
@@ -97,7 +99,7 @@ test.describe( 'WP Approve User — auto-approval rule editor', () => {
 	} );
 
 	test( 'the editor works when another plugin changes the fields', async ( {
-		page,
+		adminPage: page,
 	} ) => {
 		const rows = page.locator( '.wpau-auto-approve-rule' );
 		const add = page.locator( 'button[name="wpau_auto_approve_add_row"]' );
@@ -135,7 +137,9 @@ test.describe( 'WP Approve User — auto-approval rule editor', () => {
 		await expect( rows ).toHaveCount( 0 );
 	} );
 
-	test( 'an invalid rule is ignored with a notice', async ( { page } ) => {
+	test( 'an invalid rule is ignored with a notice', async ( {
+		adminPage: page,
+	} ) => {
 		await page
 			.locator( '.wpau-auto-approve-rule-value' )
 			.fill( 'not a domain' );

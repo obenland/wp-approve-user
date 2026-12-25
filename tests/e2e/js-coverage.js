@@ -16,9 +16,12 @@ const RESULTS = path.join( ROOT, 'test-results' );
 /** What Chromium reported for each script on each page. */
 const entries = fs
 	.readdirSync( RESULTS )
-	.map( ( dir ) => path.join( RESULTS, dir, 'js-coverage.json' ) )
+	.map( ( dir ) => path.join( RESULTS, dir, 'js-coverage.jsonl' ) )
 	.filter( ( file ) => fs.existsSync( file ) )
-	.flatMap( ( file ) => JSON.parse( fs.readFileSync( file, 'utf8' ) ) );
+	.flatMap( ( file ) =>
+		fs.readFileSync( file, 'utf8' ).split( '\n' ).filter( Boolean )
+	)
+	.map( ( line ) => JSON.parse( line ) );
 
 /** Places in the code that no test runs. */
 const uncovered = [];

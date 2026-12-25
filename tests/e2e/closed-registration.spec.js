@@ -2,8 +2,7 @@
  * Closing registration must not switch off the approval check, and reopening it
  * must not approve anyone who still waits for approval.
  */
-const { test, expect } = require( '@playwright/test' );
-const { createCli, logIn, clickRowAction } = require( './utils' );
+const { test, expect, createCli, logIn, clickRowAction } = require( './utils' );
 
 const cli = createCli();
 
@@ -16,13 +15,15 @@ test.describe.serial( 'WP Approve User — closed registration', () => {
 	const users = [ pending, unapproved, approvable, statusless ];
 
 	test.beforeAll( () => {
-		cli.createUsers( {
-			[ pending ]: 'pending',
-			[ unapproved ]: 'unapproved',
-			[ approvable ]: 'pending',
-			[ statusless ]: null,
-		} );
-		cli.php( `update_option( 'users_can_register', 0 );` );
+		cli.createUsers(
+			{
+				[ pending ]: 'pending',
+				[ unapproved ]: 'unapproved',
+				[ approvable ]: 'pending',
+				[ statusless ]: null,
+			},
+			`update_option( 'users_can_register', 0 );`
+		);
 	} );
 
 	test.afterAll( () => {
@@ -42,9 +43,8 @@ test.describe.serial( 'WP Approve User — closed registration', () => {
 	} );
 
 	test( 'admins can still approve users and are asked to open registration', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/users.php?role=wpau_pending' );
 
 		const notice = page.locator( '.notice', {
@@ -63,9 +63,8 @@ test.describe.serial( 'WP Approve User — closed registration', () => {
 	} );
 
 	test( 'reopening registration only approves users without a status and removes the request', async ( {
-		page,
+		adminPage: page,
 	} ) => {
-		await logIn( page, 'admin', 'password' );
 		await page.goto( '/wp-admin/options-general.php' );
 		await page.locator( '#users_can_register' ).check();
 		await page.locator( '#submit' ).click();

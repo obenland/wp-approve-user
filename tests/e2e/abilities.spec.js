@@ -1,48 +1,32 @@
-const { test, expect } = require( '@playwright/test' );
-const { execSync } = require( 'node:child_process' );
-const { logIn } = require( './utils' );
+const { test, expect, createCli, signIn } = require( './utils' );
 
-function wp( args ) {
-	return execSync( `${ process.env.WP_COMMAND } ${ args }`, {
-		stdio: [ 'ignore', 'pipe', 'inherit' ],
-	} )
-		.toString()
-		.trim();
-}
+const cli = createCli();
 
 async function fetchRestNonce( page ) {
-	await page.goto( '/wp-admin/' );
-	return page.evaluate( async () => {
-		const response = await fetch(
-			'/wp-admin/admin-ajax.php?action=rest-nonce',
-			{
-				credentials: 'same-origin',
-			}
-		);
-		return response.text();
-	} );
+	const response = await page.goto(
+		'/wp-admin/admin-ajax.php?action=rest-nonce'
+	);
+	return response.text();
 }
 
 test.describe.serial( 'Abilities API', () => {
 	const username = `wpau-abilities-${ Date.now() }`;
-	const password = 'Correct-Horse-Battery-Staple-1';
 	let userId = 0;
 
 	test.beforeAll( () => {
 		userId = Number(
-			wp(
-				`user create ${ username } ${ username }@example.test --role=subscriber --user_pass=${ password } --porcelain`
+			cli.createUsers(
+				{ [ username ]: 'pending' },
+				`echo $ids['${ username }'];`
 			)
 		);
-		wp( `user meta update ${ username } wp-approve-user pending` );
 	} );
 
-	test.afterAll( () => {
-		wp( `user delete ${ username } --yes` );
-	} );
+	test.afterAll( () => cli.deleteUsers( [ username ] ) );
 
-	test( 'approve ability flips user meta to approved', async ( { page } ) => {
-		await logIn( page, 'admin', 'password' );
+	test( 'approve ability flips user meta to approved', async ( {
+		adminPage: page,
+	} ) => {
 		const nonce = await fetchRestNonce( page );
 
 		const result = await page.evaluate(
@@ -76,14 +60,11 @@ test.describe.serial( 'Abilities API', () => {
 			status: 'approved',
 		} );
 
-		const meta = wp(
-			`user meta get ${ userId } wp-approve-user --skip-plugins`
-		);
-		expect( meta ).toBe( 'approved' );
+		expect( cli.getStatuses( [ username ] ) ).toEqual( [ 'approved' ] );
 	} );
 
 	test( 'unapprove ability flips user meta to unapproved, for admins only', async ( {
-		page,
+		adminPage: page,
 		browser,
 	} ) => {
 		const run = async ( targetPage ) => {
@@ -110,18 +91,14 @@ test.describe.serial( 'Abilities API', () => {
 				{ id: userId, restNonce: nonce }
 			);
 		};
-		const getStatus = () =>
-			wp( `user meta get ${ userId } wp-approve-user --skip-plugins` );
-
 		// The previous test approved this user, so they can log in.
 		const context = await browser.newContext();
 		const userPage = await context.newPage();
-		await logIn( userPage, username, password );
+		await signIn( context, username );
 		expect( ( await run( userPage ) ).status ).toBe( 403 );
-		expect( getStatus() ).toBe( 'approved' );
+		expect( cli.getStatuses( [ username ] ) ).toEqual( [ 'approved' ] );
 		await context.close();
 
-		await logIn( page, 'admin', 'password' );
 		const result = await run( page );
 		expect( result.status ).toBe( 200 );
 		expect( result.body ).toMatchObject( {
@@ -129,6 +106,6 @@ test.describe.serial( 'Abilities API', () => {
 			user_id: userId,
 			status: 'unapproved',
 		} );
-		expect( getStatus() ).toBe( 'unapproved' );
+		expect( cli.getStatuses( [ username ] ) ).toEqual( [ 'unapproved' ] );
 	} );
 } );
