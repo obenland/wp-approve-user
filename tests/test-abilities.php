@@ -139,11 +139,13 @@ class WPAU_Abilities_Test extends WP_UnitTestCase {
 	/**
 	 * Only people who can manage network users get to see pending users of other sites.
 	 *
-	 * @group ms-required
-	 *
 	 * @covers ::wpau_ability_get_pending_users_callback
 	 */
 	public function test_get_pending_users_covers_network_for_network_admins() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+
 		$user_id = self::factory()->user->create();
 		update_user_meta( $user_id, 'wp-approve-user', 'pending' );
 		remove_user_from_blog( $user_id, get_current_blog_id() );
