@@ -384,10 +384,7 @@ class WPAU_Dashboard_Widget {
 	protected function transition_payload( $user_id, $stale ) {
 		$count = $this->get_pending_count();
 
-		/*
-		 * The client skips users it lists already. It may also have reviewed a whole list that was still
-		 * pending here when responses arrive out of order, so send enough to fill the list even then.
-		 */
+		// The client skips users it already lists or has reviewed, so send enough to fill its list anyway.
 		$next_rows = '';
 		foreach ( $this->get_pending_users( 2 * self::ROWS ) as $user ) {
 			$next_rows .= $this->render_row( $user );
