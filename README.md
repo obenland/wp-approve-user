@@ -6,7 +6,7 @@ Donate link: <https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 15
+Stable tag: 16
 License: GPLv2 or later
 License URI: <https://www.gnu.org/licenses/gpl-2.0.html>
 
@@ -83,6 +83,10 @@ Yes! Under Settings > Approve User, you can choose when to send an email and cus
 
 ## Upgrade Notice
 
+### 16
+
+The dashboard widget keeps showing five users while more are waiting for approval. Approving users on a site’s Users tab in the network admin shows a confirmation again.
+
 ### 15
 
 Fixes pending and unapproved users getting access when registration is closed or the plugin is reactivated. Lets Restrict Content Pro and similar integrations that read `wp-approve-user` meta as a boolean recognize pending and unapproved users again.
@@ -93,6 +97,12 @@ Fixes Application Password authentication ignoring the approval state. Unapprove
 
 
 ## Changelog
+
+### 16
+
+* Fixes the missing confirmation after approving or unapproving users on the Users tab of a site in the network admin.
+* The dashboard widget keeps showing five users while more are waiting for approval. The “Load more” button is no longer needed and was removed.
+* The dashboard widget only links to the full list when more users are waiting for approval than it shows.
 
 ### 15
 
