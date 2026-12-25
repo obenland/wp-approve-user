@@ -205,6 +205,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 		$this->hook( 'user_register' );
 		$this->hook( 'user_register', 20, 'auto_approve_user' );
 		$this->hook( 'register_new_user', 0 );
+		$this->hook( 'register_new_user', 1, 'auto_approve_user' );
 		$this->hook( 'wp_new_user_notification_email_admin' );
 		$this->hook( 'wp_login_errors' );
 		$this->hook( 'shake_error_codes' );
@@ -489,8 +490,9 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * Auto-approves newly registered users when an auto-approval rule matches.
 	 *
 	 * Runs on `user_register` at priority 20, after `user_register()` has
-	 * written the initial `'pending'` status. Admin-created users are left
-	 * alone because they already have `'approved'` meta.
+	 * written the initial `'pending'` status, or on `register_new_user` for the
+	 * registration form. Admin-created users are left alone because they already
+	 * have `'approved'` meta.
 	 *
 	 * @since 13
 	 * @access public
@@ -498,6 +500,11 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	 * @param int $user_id ID of the newly registered user.
 	 */
 	public function auto_approve_user( $user_id ) {
+		// The registration form saves the user's language after `user_register`, and the emails need it.
+		if ( doing_action( 'user_register' ) && did_action( 'register_post' ) ) {
+			return;
+		}
+
 		if ( 'pending' !== self::read_status_raw( $user_id ) ) {
 			return;
 		}
@@ -535,10 +542,6 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 
 			if ( $this->auto_approve_rule_matches( $rule, $user ) ) {
 				self::mark_approved( $user_id );
-
-				// mark_approved() already emailed the user, so core only needs to notify the admin.
-				remove_action( 'register_new_user', 'wp_send_new_user_notifications' );
-				add_action( 'register_new_user', 'wp_new_user_notification' );
 				return;
 			}
 		}
@@ -1324,7 +1327,8 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 		 *
 		 * @param array   $placeholders Key => Value pair of placeholders and the value they're replaced with.
 		 * @param string  $message      Message that will have its placeholders replaced. Note: This will not change the message.
-		 *                              Use `option_wp-approve-user` to filter message bodies.
+		 *                              Use `option_wp-approve-user` to filter message bodies, or
+		 *                              `site_option_wp-approve-user` on multisite.
 		 * @param WP_User $user         WP_User object of the user being approved/unapproved.
 		 */
 		$placeholders = apply_filters( 'wpau_message_placeholders', $placeholders, $message, $user );

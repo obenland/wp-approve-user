@@ -635,7 +635,7 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Someone who registers and is auto-approved gets one email, and the admin another.
+	 * Someone who registers and is auto-approved gets one email in their language, and the admin another.
 	 *
 	 * @covers ::auto_approve_user
 	 */
@@ -657,8 +657,18 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 		};
 		add_filter( 'wp_mail_from', $sender );
 
-		$user_id = register_new_user( 'newhire', 'newhire@example.test' );
+		$locales        = array();
+		$record_locales = static function ( $mail ) use ( &$locales ) {
+			$locales[] = get_locale();
+			return $mail;
+		};
+		add_filter( 'wp_mail', $record_locales );
 
+		$_COOKIE['wp_lang'] = 'de_DE';
+		$user_id            = register_new_user( 'newhire', 'newhire@example.test' );
+
+		unset( $_COOKIE['wp_lang'] );
+		remove_filter( 'wp_mail', $record_locales );
 		remove_filter( 'wp_mail_from', $sender );
 
 		$this->assertSame( 'approved', Obenland_Wp_Approve_User::read_status_raw( $user_id ) );
@@ -668,6 +678,7 @@ class WPAU_Auto_Approval_Test extends WP_UnitTestCase {
 			$recipients[] = $mail['to'][0][0];
 		}
 		$this->assertSame( array( 'newhire@example.test', get_option( 'admin_email' ) ), $recipients );
+		$this->assertSame( array( 'de_DE', 'en_US' ), $locales );
 	}
 
 

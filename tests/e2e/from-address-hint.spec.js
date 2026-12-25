@@ -78,7 +78,7 @@ test.describe.serial( 'WP Approve User — Change From Address hint', () => {
 
 		const hint = page.locator( '.wpau-from-address-hint' );
 
-		// The × saves the dismissal in the background, and reloading before that request is out would cancel it.
+		// The × saves the dismissal in the background; make sure that request was sent before reloading.
 		const dismissed = page.waitForRequest( ( request ) =>
 			request.url().includes( 'wpau_dismiss_from_address_hint' )
 		);
