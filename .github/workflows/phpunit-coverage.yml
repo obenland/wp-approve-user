@@ -27,6 +27,13 @@ jobs:
             WP_ENV_CORE: 'https://wordpress.org/wordpress-latest.zip'
 
         steps:
+            - name: Keep Docker’s files in memory, so that WordPress starts faster
+              run: |
+                  sudo systemctl stop docker.socket docker containerd
+                  sudo mount -t tmpfs tmpfs /var/lib/docker
+                  sudo mount -t tmpfs tmpfs /var/lib/containerd
+                  sudo systemctl start docker
+
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
