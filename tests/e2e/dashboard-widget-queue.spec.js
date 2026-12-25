@@ -329,6 +329,8 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 		expect( cli.getStatuses( [ users[ 0 ] ] ) ).toEqual( [ 'approved' ] );
 
 		// Without its row, a button doesn't know whom to approve.
+		const errors = [];
+		page.on( 'pageerror', ( error ) => errors.push( error.message ) );
 		const button = getRow( page, users[ 1 ] )
 			.getByRole( 'button', { name: 'Approve' } )
 			.first();
@@ -337,7 +339,7 @@ test.describe( 'WP Approve User — dashboard widget queue', () => {
 			element.closest( '#wpau_pending_users .inside' ).append( element )
 		);
 		await orphan.click();
-		expect( await orphan.isEnabled() ).toBe( true );
+		expect( errors ).toEqual( [] );
 		expect( cli.getStatuses( [ users[ 1 ] ] ) ).toEqual( [ 'pending' ] );
 	} );
 
