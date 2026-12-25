@@ -103,7 +103,7 @@ test.describe.serial( 'WP Approve User — activation and updates', () => {
 		cli.php( `
 			global $wpdb;
 			for ( $i = 0; $i < 120; $i++ ) {
-				$wpdb->insert( $wpdb->users, array( 'user_login' => '${ prefix }' . $i, 'user_registered' => current_time( 'mysql', true ) ) );
+				$wpdb->insert( $wpdb->users, array( 'user_login' => '${ prefix }' . $i, 'user_nicename' => '${ prefix }' . $i, 'user_email' => '${ prefix }' . $i . '@example.test', 'user_registered' => current_time( 'mysql', true ) ) );
 				add_user_meta( $wpdb->insert_id, $wpdb->prefix . 'capabilities', array( 'subscriber' => true ) );
 			}
 		` );

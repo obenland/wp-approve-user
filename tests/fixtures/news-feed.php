@@ -27,10 +27,7 @@ function wpau_store_news_feed( string $items ): void {
 	( new WP_Feed_Cache_Transient( '', $name, 'spc' ) )->save(
 		array_merge(
 			$feed->data,
-			array(
-				'build'                   => SimplePie_Misc::get_build(),
-				'__cache_expiration_time' => time() + HOUR_IN_SECONDS,
-			)
+			array( '__cache_expiration_time' => time() + HOUR_IN_SECONDS )
 		)
 	);
 }

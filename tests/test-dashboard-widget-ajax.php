@@ -47,6 +47,9 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 		parent::set_up();
 		wp_set_current_user( self::$admin->ID );
 		( new WPAU_Dashboard_Widget() )->register_hooks();
+
+		// Without this, WordPress before 7.2 checks for updates here, which needs api.wordpress.org.
+		remove_action( 'admin_init', '_maybe_update_core' );
 	}
 
 	/**
