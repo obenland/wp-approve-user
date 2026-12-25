@@ -28,6 +28,13 @@ jobs:
         timeout-minutes: 20
 
         steps:
+            - name: Keep Docker’s files in memory, so that WordPress starts faster
+              run: |
+                  sudo systemctl stop docker.socket docker containerd
+                  sudo mount -t tmpfs tmpfs /var/lib/docker
+                  sudo mount -t tmpfs tmpfs /var/lib/containerd
+                  sudo systemctl start docker
+
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -69,6 +76,13 @@ jobs:
         timeout-minutes: 20
 
         steps:
+            - name: Keep Docker’s files in memory, so that WordPress starts faster
+              run: |
+                  sudo systemctl stop docker.socket docker containerd
+                  sudo mount -t tmpfs tmpfs /var/lib/docker
+                  sudo mount -t tmpfs tmpfs /var/lib/containerd
+                  sudo systemctl start docker
+
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
