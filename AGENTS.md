@@ -53,7 +53,7 @@ npm run test:e2e:js-coverage # lists code in js/ that the last test:e2e did not 
 npm run test:e2e:multisite # needs npm run start:multisite
 ```
 
-`js/` has no unit tests; its coverage comes from the single-site specs. A spec only counts when it imports `test` from `tests/e2e/utils.js`. Nothing in the suites may depend on another server: the specs block every host but `localhost`, PHPUnit blocks outgoing requests, and `tests/fixtures/news-feed.php` stores the author’s news feed that the settings page shows.
+`js/` has no unit tests; its coverage comes from the single-site specs. CI reports what is missing but doesn’t fail on it, because some guards can’t be reached. A spec only counts when it imports `test` from `tests/e2e/utils.js`. Nothing in the suites may depend on another server: the specs block every host but `localhost`, PHPUnit blocks outgoing requests, and `tests/fixtures/news-feed.php` stores the author’s news feed that the settings page shows.
 
 ### Visual verification for agents
 

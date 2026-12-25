@@ -86,11 +86,14 @@ test.describe( 'WP Approve User — auto-approval rule editor', () => {
 
 	test( 'removing the only rule clears it', async ( { page } ) => {
 		const row = page.locator( '.wpau-auto-approve-rule' );
-		await row.locator( 'input[type="text"]' ).fill( 'example.test' );
-		await row.locator( '.wpau-remove-auto-approve-rule' ).click();
+		const value = row.locator( 'input[type="text"]' );
+		await value.fill( 'example.test' );
+		await value.click();
+		await expect( value ).toHaveValue( 'example.test' );
 
+		await row.locator( '.wpau-remove-auto-approve-rule' ).click();
 		await expect( row ).toHaveCount( 1 );
-		await expect( row.locator( 'input[type="text"]' ) ).toHaveValue( '' );
+		await expect( value ).toHaveValue( '' );
 	} );
 
 	test( 'an invalid rule is ignored with a notice', async ( { page } ) => {
