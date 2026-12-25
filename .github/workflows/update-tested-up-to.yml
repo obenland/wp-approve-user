@@ -165,6 +165,7 @@ jobs:
         # would otherwise produce a PR from the dispatched branch's tree).
         if: needs.check.outputs.needs_update == 'true' && github.ref == 'refs/heads/trunk'
         runs-on: ubuntu-latest
+        timeout-minutes: 20
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -223,7 +224,7 @@ jobs:
                           gh pr merge --squash --delete-branch "$PR"
                           ;;
                       BLOCKED | BEHIND)
-                          # The validate job already ran PHPUnit against latest WP, so don't wait for the checks that just started.
+                          # PHPUnit and Playwright already passed on latest WP, so don't wait for the required checks.
                           gh pr merge --admin --squash --delete-branch "$PR"
                           ;;
                       *)
