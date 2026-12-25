@@ -152,12 +152,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	}
 
 	/**
-	 * Returns the canonical three-state string in storage, bypassing the
-	 * legacy boolean translation filter.
-	 *
-	 * Plugin internals compare against `'approved'` / `'pending'` /
-	 * `'unapproved'`, so they need to see the raw value rather than the
-	 * boolean the public read filter surfaces to third parties.
+	 * Returns the stored status string, bypassing the boolean translation.
 	 *
 	 * @since 15
 	 *
@@ -172,23 +167,7 @@ class Obenland_Wp_Approve_User extends Obenland_Wp_Plugins_V5 {
 	}
 
 	/**
-	 * Translates `wp-approve-user` reads back to the legacy boolean API.
-	 *
-	 * Pre-V12 the meta stored `true` (approved) or `false`/missing
-	 * (pending). Third-party integrations — Restrict Content Pro is the
-	 * known consumer — still read with `! get_user_meta( $id, 'wp-approve-user', true )`,
-	 * which only works when the stored value is falsy for non-approved
-	 * users. Since V12 the meta holds truthy strings for every state, so
-	 * those consumers see every user as approved.
-	 *
-	 * This filter is the read-side counterpart to [[sanitize_status_meta]]:
-	 * `'approved'` → `true`, `'pending'`/`'unapproved'` → `false`. Plugin
-	 * internals call [[read_status_raw]] instead, so they keep seeing the
-	 * canonical string.
-	 *
-	 * Returns the array form WP core's `get_metadata()` / `get_metadata_raw()`
-	 * expect when short-circuiting: it unwraps `$check[0]` for `$single`
-	 * callers and keeps the array intact for non-single callers.
+	 * Translates status reads to the boolean that Restrict Content Pro and similar integrations test.
 	 *
 	 * @since 15
 	 *

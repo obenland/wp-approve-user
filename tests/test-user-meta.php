@@ -362,12 +362,7 @@ class User_Meta extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Third-party integrations (most notably Restrict Content Pro) read the
-	 * meta with `! get_user_meta( $id, 'wp-approve-user', true )` to decide
-	 * whether a user is pending. With raw three-state strings every state is
-	 * truthy, so pending/unapproved users sneak past the gate. The read
-	 * filter has to translate canonical strings back to legacy booleans so
-	 * that consumer pattern still works.
+	 * Pending users read as false, which is how Restrict Content Pro detects them.
 	 *
 	 * @covers ::translate_status_read
 	 */
@@ -381,8 +376,7 @@ class User_Meta extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Unapproved users must also surface as legacy-falsy so RCP's
-	 * `is_pending()` check blocks them from restricted content.
+	 * Unapproved users read as false.
 	 *
 	 * @covers ::translate_status_read
 	 */
@@ -396,7 +390,7 @@ class User_Meta extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Approved users must surface as legacy-truthy.
+	 * Approved users read as true.
 	 *
 	 * @covers ::translate_status_read
 	 */
@@ -410,9 +404,7 @@ class User_Meta extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Users without any meta row must continue to return the empty default
-	 * `get_user_meta()` produces — the filter only translates canonical
-	 * values, it doesn't synthesize state.
+	 * Users without a status row still read as an empty string.
 	 *
 	 * @covers ::translate_status_read
 	 */
@@ -439,8 +431,7 @@ class User_Meta extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The `read_status_raw()` helper must bypass the legacy boolean filter
-	 * so plugin internals keep seeing the canonical three-state string.
+	 * Raw reads return the stored string while the read filter is active.
 	 *
 	 * @covers ::read_status_raw
 	 */
@@ -454,8 +445,7 @@ class User_Meta extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The `read_status_raw()` helper returns an empty string when no meta
-	 * row exists, matching `get_user_meta()`'s contract for missing keys.
+	 * Raw reads return an empty string for users without a status row.
 	 *
 	 * @covers ::read_status_raw
 	 */
