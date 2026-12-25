@@ -17,6 +17,8 @@ const ADMIN_EMAIL = cli.php( `echo get_option( 'admin_email' );` );
 async function setPasswordFromMail( page, mail, username ) {
 	const [ link ] = mail.message.match( /http\S+wp-login\.php\?\S*key=\S+/ );
 	await page.goto( link );
+	// Core fills in a generated password, which would replace one entered earlier.
+	await expect( page.locator( '#pass1' ) ).not.toHaveValue( '' );
 	await page.locator( '#pass1' ).fill( PASSWORD );
 	await page.locator( '#wp-submit' ).click();
 	await expect( page.locator( 'body' ) ).toContainText(
