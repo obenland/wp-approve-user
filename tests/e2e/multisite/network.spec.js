@@ -224,6 +224,24 @@ test.describe( 'WP Approve User multisite — users', () => {
 		}
 	} );
 
+	test( 'the Users tab of a site keeps working after an action', async ( {
+		page,
+	} ) => {
+		await logIn( page, 'admin', 'password' );
+		await page.goto( `/wp-admin/network/site-users.php?id=${ SUB_ID }` );
+
+		await clickRowAction( page, siteUser, 'a.submitapprove' );
+		await page.locator( 'thead #username a' ).click();
+		await expect( page ).toHaveURL( /orderby=login/ );
+		await expect( page.locator( '#the-list' ) ).toContainText( siteUser );
+
+		await clickRowAction( page, siteUser, 'a.submitunapprove' );
+		await page.locator( '#submit-add-existing-user' ).click();
+		await expect( page.locator( '#message' ) ).toContainText(
+			'Enter the username of an existing user.'
+		);
+	} );
+
 	test( 'unapproving on the network Users screen blocks the login', async ( {
 		page,
 		browser,
