@@ -50,6 +50,8 @@ class WPAU_Dashboard_Widget_Ajax_Test extends WP_Ajax_UnitTestCase {
 
 		// Without this, WordPress before 7.2 checks for updates here, which needs api.wordpress.org.
 		remove_action( 'admin_init', '_maybe_update_core' );
+		remove_action( 'admin_init', '_maybe_update_plugins' );
+		remove_action( 'admin_init', '_maybe_update_themes' );
 	}
 
 	/**
